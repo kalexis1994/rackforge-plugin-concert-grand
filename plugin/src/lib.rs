@@ -3414,6 +3414,14 @@ fn board_transfer(frequency: f32) -> f32 {
         }
         db
     };
+    #[cfg(feature = "board-bass-transfer")]
+    let db = {
+        // The fitted transfer includes the recording chain. Test a weaker
+        // contribution from its bass peaks while preserving its notches.
+        let ratio = f / BOARD_MEASURED_KNEE_HZ;
+        let squared = ratio * ratio;
+        db - 0.60 * db.max(0.0) / (1.0 + squared * squared)
+    };
     powf(10.0, db * BOARD_TRANSFER.get() / 20.0)
 }
 pub static BOARD_COINCIDENCE_HZ: Knob = Knob::new(60.0);
@@ -4263,8 +4271,44 @@ struct VoiceFrame {
     culled: usize,
 }
 
-#[derive(Clone, Copy)]
+/// Listening trial for the octave's radiated amplitude. The modal state keeps
+/// its original poles and continues to drive the longitudinal motion.
+#[cfg(feature = "second-partial-prompt")]
+#[derive(Clone, Copy, Default)]
+struct OctaveRadiation {
+    phase: f32,
+    step: f32,
+    depth: f32,
+    cut: f32,
+    follow: f32,
+}
 
+#[cfg(feature = "second-partial-prompt")]
+impl OctaveRadiation {
+    fn strike(&mut self, fundamental: f32, sample_rate: f32) {
+        let relative = 2.0 * fundamental / BOARD_MEASURED_KNEE_HZ;
+        self.depth = 0.94 / (1.0 + relative * relative);
+        self.phase = 0.0;
+        self.step = 1.0 / (3.6 * sample_rate);
+        // Keep the current radiation continuous when striking a sounding note.
+        self.follow = 1.0 - expf(-1.0 / (0.008 * sample_rate));
+    }
+
+    fn tick(&mut self) {
+        if self.phase < 1.0 {
+            // A smooth transient with unit peak at one third of its duration.
+            let remaining = 1.0 - self.phase;
+            let shape = self.phase * remaining * remaining;
+            let target = self.depth * (729.0 / 16.0) * shape * shape;
+            self.cut += self.follow * (target - self.cut);
+            self.phase += self.step;
+        } else {
+            self.cut = 0.0;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct Voice<const PARTIALS: usize = MAX_PARTIALS> {
     active: bool,
     note: u8,
@@ -4307,6 +4351,8 @@ struct Voice<const PARTIALS: usize = MAX_PARTIALS> {
     attack_left: f32,
     attack_step: f32,
     attack_follow: f32,
+    #[cfg(feature = "second-partial-prompt")]
+    octave_radiation: OctaveRadiation,
     /// Hammer/soundboard thump: a decaying low-passed noise burst whose
     /// bandwidth contracts as it fades, like a tapped soundboard's.
     noise_amp: f32,
@@ -4355,6 +4401,10 @@ struct Voice<const PARTIALS: usize = MAX_PARTIALS> {
     drive_frac: f32,
     /// The spaced pair's per-channel arrival: this voice's mono output is
     /// written here once and each microphone reads its own tap.
+    /// Horizontal partials radiated by the bridge as the attack settles.
+    lateral_output: f32,
+    lateral_age: u32,
+    seconds_per_sample: f32,
     /// This voice's previous output sample, so the sympathetic feed can be
     /// everyone-but-me without a second pass.
     last_out: f32,
@@ -4383,6 +4433,8 @@ struct Voice<const PARTIALS: usize = MAX_PARTIALS> {
     damper_thud: [f32; 3],
     /// Samples of a merged blow's momentum still to arrive.
     push_in: u32,
+    #[cfg(feature = "hammer-board-pulse")]
+    hammer_pulse: HammerPulse,
     /// Samples until the key reaches its bed: the thump waits this long
     /// after the string is struck. See `ACTION_RATIO`.
     thump_in: u32,
@@ -4453,6 +4505,8 @@ impl<const PARTIALS: usize> Default for Voice<PARTIALS> {
             attack_left: 0.0,
             attack_step: 0.0,
             attack_follow: 0.0,
+            #[cfg(feature = "second-partial-prompt")]
+            octave_radiation: OctaveRadiation::default(),
             noise_amp: 0.0,
             noise_decay: 0.0,
             noise_lp: 0.0,
@@ -4487,6 +4541,9 @@ impl<const PARTIALS: usize> Default for Voice<PARTIALS> {
             drive_index: 0,
             drive_frac: 0.0,
             pan_right: 0.0,
+            lateral_output: 0.0,
+            lateral_age: 0,
+            seconds_per_sample: 0.0,
             last_out: 0.0,
             duplex: [Component::default(); 2],
             cull_in: CULL_INTERVAL,
@@ -4501,6 +4558,8 @@ impl<const PARTIALS: usize> Default for Voice<PARTIALS> {
             damper_pressed: false,
             damper_thud: [0.0; 3],
             push_in: 0,
+            #[cfg(feature = "hammer-board-pulse")]
+            hammer_pulse: HammerPulse::default(),
             thump_in: 0,
             noise_rise: 0.0,
             noise_rise_step: 0.0,
@@ -4558,6 +4617,8 @@ impl<const PARTIALS: usize> Voice<PARTIALS> {
     /// Advances the string modes and returns their radiation and slope.
     #[inline]
     fn tick_partials<const SHADE: bool>(&mut self, sympathy: f32, pushing: bool) -> (f32, f32) {
+        self.lateral_output = 0.0;
+        let radiate_lateral = self.lateral_age as f32 * self.seconds_per_sample > 0.1;
         let knob_horizontal_bridge = self.horizontal_bridge;
         // The tension the string is under RIGHT NOW, taken from the partials
         // that carry the energy.
@@ -4571,6 +4632,8 @@ impl<const PARTIALS: usize> Voice<PARTIALS> {
         // note that the excitation need not be computed where the resonator
         // bank has little gain.
         let (mut sum, mut slope, mut overtones) = (0.0, 0.0, 0.0);
+        #[cfg(feature = "second-partial-prompt")]
+        self.octave_radiation.tick();
         for partial in self.partials[..self.partial_count].iter_mut() {
             #[cfg(feature = "moving-string-contact")]
             partial.tick_contact_motion(knob_horizontal_bridge, pushing, sympathy);
@@ -4596,8 +4659,26 @@ impl<const PARTIALS: usize> Voice<PARTIALS> {
                     partial.push[lane] = pc * partial.rc[lane] - ps * partial.rs[lane];
                 }
             }
+            let harmonic = 16.0 * partial.slope.abs();
+            if radiate_lateral && harmonic >= 2.0 {
+                let lane = LANE_HORIZONTAL;
+                let horizontal = partial.s[lane] * partial.rc[lane]
+                    + partial.c[lane] * partial.rs[lane];
+                let shade = if SHADE && harmonic <= 6.0 {
+                    1.0 - self.attack_cut
+                } else {
+                    1.0
+                };
+                self.lateral_output += (1.0 - 1.0 / harmonic) * horizontal * shade;
+            }
             let voice = partial.tick(knob_horizontal_bridge);
             slope += voice * partial.slope;
+            #[cfg(feature = "second-partial-prompt")]
+            let voice = if partial.slope.abs() == 2.0 / 16.0 {
+                voice * (1.0 - self.octave_radiation.cut)
+            } else {
+                voice
+            };
             sum += voice;
             // The transverse slope encodes harmonic order. It travels
             // with the partial when a cull reorders the active ladder.
@@ -4735,6 +4816,7 @@ impl<const PARTIALS: usize> Voice<PARTIALS> {
             self.onset = (x + self.onset_step).min(1.0);
             let onset = x * x * (3.0 - 2.0 * x);
             self.action_force = self.action_force.map(|force| force * onset);
+            self.lateral_output *= onset;
             return sum * onset;
         }
         sum
@@ -4881,7 +4963,14 @@ impl<const PARTIALS: usize> Voice<PARTIALS> {
         // bell-like mid-register the ear reported as metallic. The
         // machinery is gone; the pan weight stays so each string
         // drives the board at the level the calibration expects.
-        let force = sample * (self.pan_left + self.pan_right);
+        // Bring the horizontal contribution in over 250 ms after the attack.
+        let elapsed = self.lateral_age as f32 * self.seconds_per_sample;
+        let fade = ((elapsed - 0.1) / 0.25).clamp(0.0, 1.0);
+        let lateral_gain = 0.50 * fade * fade * (3.0 - 2.0 * fade);
+        let force = (sample + lateral_gain * self.lateral_output) * (self.pan_left + self.pan_right);
+        self.lateral_age = self.lateral_age.saturating_add(1);
+        #[cfg(feature = "hammer-board-pulse")]
+        let force = force + self.hammer_pulse.tick() * (self.pan_left + self.pan_right);
 
         if self.damper_phase != 0 {
             self.damper_in -= 1;
@@ -6660,6 +6749,7 @@ impl StrikeMotion {
 /// each swept and none moves it by more than ~10%. The lever that was
 /// actually broken -- the hysteresis burying the fortissimo hammer in
 /// crushed felt -- is documented at the call site.
+#[cfg(any(test, not(feature = "hammer-board-pulse"), feature = "moving-string-contact"))]
 fn simulate_strike(
     frequencies: &[f32],
     modes: usize,
@@ -6670,11 +6760,72 @@ fn simulate_strike(
 
 /// Returns the forced increment only. Existing motion evolves separately
 /// through the same homogeneous recurrence, so it is never added twice.
+#[cfg(any(test, not(feature = "hammer-board-pulse"), feature = "moving-string-contact"))]
 fn simulate_contact(
     frequencies: &[f32],
     modes: usize,
     configuration: StrikeConfiguration,
     initial: Option<&StrikeMotion>,
+) -> ([f32; SIM_MODES], [f32; SIM_MODES]) {
+    integrate_contact(frequencies, modes, configuration, initial, |_, _, _| {})
+}
+
+// The contact solver takes at most 6000 steps. Average every 16 steps and
+// interpolate between their centers when the bridge asks for an audio sample.
+#[cfg(feature = "hammer-board-pulse")]
+#[derive(Clone, Copy)]
+struct HammerPulse {
+    bins: [f32; 378],
+    end: usize,
+    position: f32,
+    step: f32,
+}
+
+#[cfg(feature = "hammer-board-pulse")]
+impl Default for HammerPulse {
+    fn default() -> Self {
+        Self { bins: [0.0; 378], end: 0, position: 0.0, step: 0.0 }
+    }
+}
+
+#[cfg(feature = "hammer-board-pulse")]
+impl HammerPulse {
+    fn record(&mut self, index: usize, force: f32) {
+        let bin = 1 + index / 16;
+        self.bins[bin] += force / 16.0;
+        self.end = bin + 1;
+    }
+
+    fn at(&self, pos: f32) -> f32 {
+        let i = pos as usize;
+        if i >= self.end { return 0.0; }
+        self.bins[i] + (pos - i as f32) * (self.bins[i + 1] - self.bins[i])
+    }
+
+    fn tick(&mut self) -> f32 {
+        if self.position >= self.end as f32 { return 0.0; }
+        let value = self.at(self.position);
+        self.position += self.step;
+        value
+    }
+
+    fn add_remaining(&mut self, previous: &Self) {
+        if previous.position >= previous.end as f32 || self.step <= 0.0 { return; }
+        for i in 0..self.bins.len() - 1 {
+            let pos = previous.position + (i as f32 - self.position) * previous.step / self.step;
+            if pos >= previous.end as f32 { break; }
+            self.bins[i] += previous.at(pos.max(0.0));
+            self.end = self.end.max(i + 1);
+        }
+    }
+}
+
+fn integrate_contact(
+    frequencies: &[f32],
+    modes: usize,
+    configuration: StrikeConfiguration,
+    initial: Option<&StrikeMotion>,
+    mut record: impl FnMut(usize, f32, f32),
 ) -> ([f32; SIM_MODES], [f32; SIM_MODES]) {
     #[cfg(test)]
     let configuration = {
@@ -6837,6 +6988,7 @@ fn simulate_contact(
         {
             trace.push([step as f32, force, hammer_y, string_y, hammer_v]);
         }
+        record(step, force, dt);
         hammer_v -= force / mass * dt;
         hammer_y += hammer_v * dt;
         // Modal force projection for a pinned string: modal mass is half
@@ -8010,6 +8162,8 @@ impl StringUnit {
         // admittance the smooth 1/n law ignores — real piano spectra are
         // ragged, and the raggedness is fixed per note, not random per strike.
         let mut frequencies = [0.0_f32; MAX_PARTIALS];
+        #[cfg(feature = "hammer-board-pulse")]
+        let mut hammer_pulse = HammerPulse::default();
         let mut amplitudes = [0.0_f32; MAX_PARTIALS];
         // Board/radiation/winding colour per partial, and the attack phase
         // states the hammer simulation leaves behind ((q, v/w) unit vector).
@@ -8366,9 +8520,29 @@ impl StringUnit {
                     stulov_tau: STULOV_TAU_S.get(),
                     comb_floor: COMB_FLOOR.get(),
                 };
+                #[cfg(not(feature = "hammer-board-pulse"))]
                 let (q, over_omega) =
                     simulate_strike(&frequencies, sim_modes, strike_configuration);
-                #[cfg(feature = "moving-string-contact")]
+                #[cfg(feature = "hammer-board-pulse")]
+                let mut capture = |initial: Option<&StrikeMotion>| {
+                    integrate_contact(&frequencies, sim_modes, strike_configuration, initial, |i, force, dt| {
+                        if i == 0 {
+                            hammer_pulse.position = 0.5;
+                            hammer_pulse.step = 1.0 / (16.0 * dt * self.engine.sample_rate);
+                        }
+                        // Force in the solver is per string. One gain converts the
+                        // total force in newtons to the board drive's signal units.
+                        hammer_pulse.record(i, force * strings_struck * 0.001);
+                    })
+                };
+                #[cfg(all(feature = "hammer-board-pulse", not(feature = "moving-string-contact")))]
+                let (q, over_omega) = capture(None);
+                #[cfg(all(feature = "hammer-board-pulse", feature = "moving-string-contact"))]
+                let ((q, over_omega), moving) = match previous_motion.as_ref() {
+                    Some(initial) => (simulate_strike(&frequencies, sim_modes, strike_configuration), Some(capture(Some(initial)))),
+                    None => (capture(None), None),
+                };
+                #[cfg(all(feature = "moving-string-contact", not(feature = "hammer-board-pulse")))]
                 let moving = previous_motion.as_ref().map(|initial| {
                     simulate_contact(&frequencies, sim_modes, strike_configuration, Some(initial))
                 });
@@ -8565,7 +8739,7 @@ impl StringUnit {
             .iter()
             .map(|amplitude| amplitude * amplitude)
             .sum();
-        let attack_cut = ((f0 - 280.0) / 280.0).clamp(0.0, 1.0)
+        let attack_cut = 0.65 * ((f0 - 280.0) / 280.0).clamp(0.0, 1.0)
             * (1.0 - 0.65 * top_unison)
             * (0.94 - 0.17 * velocity)
             * overtone_power
@@ -8915,13 +9089,13 @@ impl StringUnit {
         // burst is spent before the window the measurement looks at.
         let noise_decay = expf(-1.0 / ((0.060 - 0.042 * position) * sample_rate));
         // The knock starts wide — brighter for harder blows — and its
-        // bandwidth contracts with a ~25 ms time constant as it fades.
+        // bandwidth contracts with a 16 ms time constant as it fades.
         let noise_coefficient = 1.0
             - expf(
                 -core::f32::consts::TAU * (1200.0 + 2500.0 * position + 6000.0 * velocity)
                     / sample_rate,
             );
-        let noise_shrink = expf(-1.0 / (0.070 * sample_rate));
+        let noise_shrink = expf(-1.0 / (0.016 * sample_rate));
         // The knock's low body survives in every register: the old corner
         // climbed to ~940 Hz at the top, which removed exactly the 300-1200
         // band the measurement found missing. The keybed under a treble key
@@ -9115,6 +9289,11 @@ impl StringUnit {
             // ladder partials the old voice has already culled -- appends
             // into free slots.
             let voice = &mut unit_voice!(self, slot);
+            #[cfg(feature = "hammer-board-pulse")]
+            if hammer_pulse.end > 0 {
+                hammer_pulse.add_remaining(&voice.hammer_pulse);
+                voice.hammer_pulse = hammer_pulse;
+            }
             let mut by_harmonic = [usize::MAX; MAX_PARTIALS];
             for (index, partial) in voice.partials[..voice.partial_count].iter().enumerate() {
                 if partial.slope != 0.0 {
@@ -9307,6 +9486,8 @@ impl StringUnit {
             voice.thump_amp = voice.thump_amp.max(thump_amp);
             voice.bridge_attack = bridge_attack;
             voice.attack_target = attack_cut;
+            #[cfg(feature = "second-partial-prompt")]
+            voice.octave_radiation.strike(f0, sample_rate);
             voice.attack_left = if attack_cut > 1e-4 { 1.0 } else { 0.0 };
             voice.thump_rise = 1.0;
             voice.thump_in = keybed_delay(letoff, sample_rate);
@@ -9365,6 +9546,8 @@ impl StringUnit {
         let firmness = StringEngine::damper_firmness(serial, note);
         phase!(3, mark);
         let voice = self.claim_voice(slot);
+        #[cfg(feature = "hammer-board-pulse")]
+        { voice.hammer_pulse = hammer_pulse; }
         voice.active = true;
         voice.note = note;
         voice.horizontal_bridge = horizontal_bridge;
@@ -9376,6 +9559,8 @@ impl StringUnit {
         voice.damper_applied = 0.0;
         voice.firmness = firmness;
         voice.pole_ceiling = pole_ceiling(sample_rate);
+        voice.lateral_age = 0;
+        voice.seconds_per_sample = 1.0 / sample_rate;
         voice.onset = 0.0;
         voice.onset_step = 1.0 / (ATTACK_RAMP_S.get().max(1e-4) * sample_rate);
         // Only what was placed. `voice.partials` is sized for the largest
@@ -9503,6 +9688,11 @@ impl StringUnit {
         voice.thump_amp = thump_amp;
         voice.bridge_attack = bridge_attack;
         voice.attack_cut = attack_cut;
+        #[cfg(feature = "second-partial-prompt")]
+        {
+            voice.octave_radiation = OctaveRadiation::default();
+            voice.octave_radiation.strike(f0, sample_rate);
+        }
         voice.attack_target = attack_cut;
         voice.attack_left = if attack_cut > 1e-4 { 1.0 } else { 0.0 };
         voice.attack_step = 1.0 / (0.125 * sample_rate);
@@ -10213,15 +10403,19 @@ impl ConcertGrand {
             drawn += 1;
             // ±3% of the local spacing, so neighbouring modes crowd and part
             // the way a real plate's do instead of marching in step.
-            let jitter = 1.0 + 0.06 * (hash01(0xB0A2D ^ seed << 3) - 0.5);
-            let placed = frequency * jitter;
+            let spacing_here = board_spacing(frequency, density);
+            let jitter = 0.06 * (hash01(0xB0A2D ^ seed << 3) - 0.5);
+            #[cfg(feature = "board-modal-overlap")]
+            let placed = frequency + (0.5 * (frequency + spacing_here)) * jitter;
+            #[cfg(not(feature = "board-modal-overlap"))]
+            let placed = frequency * (1.0 + jitter);
             // A real plate's mobility is ragged: per-mode strength swings
             // ~±8 dB — a bank of equal modes is only a volume knob.
             let strength = 0.65 + 0.8 * hash01(0xF00D ^ seed << 7);
             let (mut mode, cold) = self.board_mode(
                 seed,
                 placed,
-                board_spacing(frequency, density),
+                spacing_here,
                 loss,
                 strength,
             );
@@ -10233,7 +10427,7 @@ impl ConcertGrand {
             self.board[index] = mode;
             self.board[index].y1 = y1;
             self.board[index].y2 = y2;
-            frequency += board_spacing(frequency, density);
+            frequency += spacing_here;
             index += 1;
         }
         self.board_count = index;
@@ -10370,6 +10564,14 @@ impl ConcertGrand {
         let t = ((placed - 1000.0) / 200.0).clamp(0.0, 1.0);
         let transition = 4.0 * t * (1.0 - t);
         let loss_here = loss_here * (1.0 + 2.0 * transition * transition) * (1.0 + 0.30 * band);
+        // Audition overlap set by the local modal density. Combine the
+        // material bandwidth and half a local spacing in quadrature, then
+        // use the same effective loss for decay and mobility normalization.
+        #[cfg(feature = "board-modal-overlap")]
+        let loss_here = {
+            let spacing_loss = 0.5 * spacing_here / placed;
+            sqrtf(loss_here * loss_here + spacing_loss * spacing_loss)
+        };
         let (mut mode, mut cold) = BoardMode::tune(
             placed,
             board_t60(placed, loss_here),
@@ -19329,10 +19531,10 @@ mod bench {
     /// Nothing about the instrument's sound should move by accident, and
     /// until now nothing stopped it -- these two tests printed their hash and
     /// asserted nothing, so they passed whatever the instrument did.
-    // Factory voicing with the shared stereo pair and short action-support decay.
-    const RENDER_FINGERPRINT: u64 = 0xf105_af1e_1b78_2b8c;
+    // Concert 09 factory voicing, including attack overtones and lateral bridge radiation.
+    const RENDER_FINGERPRINT: u64 = 0xbbeb_1285_771e_25d6;
     /// As `RENDER_FINGERPRINT`, for the pedalled scenario.
-    const RENDER_FINGERPRINT_PEDALS: u64 = 0x4e07_a9e9_dc30_57a5;
+    const RENDER_FINGERPRINT_PEDALS: u64 = 0xc563_f8ac_9563_9745;
 
     /// A fingerprint of rendered audio: what the instrument sounds like,
     /// as one number.

@@ -25,9 +25,15 @@ wasmtime = { workspace = true, optional = true }
 rackforge-ump = { workspace = true, optional = true }
 
 [features]
-default = []
+default = ["board-bass-transfer", "hammer-board-pulse", "board-modal-overlap"]
 # Listening experiment: keep mechanical modal state for phase-aware restrikes.
 moving-string-contact = []
+# Listening experiment: change the prompt radiation of the octave mode.
+second-partial-prompt = []
+# Voicing used by the Concert 09 render.
+board-bass-transfer = []
+hammer-board-pulse = []
+board-modal-overlap = []
 lab = ["dep:cpal", "dep:midir", "dep:rackforge-ump"]
 wasm-tests = ["dep:rackforge-plugin-runtime"]
 host-tests = ["wasm-tests", "dep:rackforge-core", "dep:rackforge-plugin-api", "dep:wasmtime"]
