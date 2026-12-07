@@ -2215,7 +2215,7 @@ const CAPTURE_REFERENCE_M: f32 = 0.6598;
 const CAPTURE_AIM_Y: f32 = 0.948_683_3;
 const CAPTURE_AIM_Z: f32 = 0.316_227_76;
 
-const CAPTURE_BRIDGE_OFFSET_M: f32 = 0.075;
+const CAPTURE_BRIDGE_OFFSET_M: f32 = -0.075;
 const CAPTURE_REFERENCE_WIDTH: f32 = 0.35;
 
 impl RecordingCapsule {
@@ -2787,9 +2787,34 @@ struct RadiationBand {
     state: [[f32; 2]; 2],
 }
 
-const RADIATION_BAND_CENTERS: [f32; 2] = [3_260.0, 5_200.0];
-
 impl RadiationBand {
+    fn output_bands(rate: f32) -> [Self; 3] {
+        [Self::bass_shelf(rate), Self::tune(3_260.0, rate), Self::tune(5_200.0, rate)]
+    }
+
+    fn bass_shelf(rate: f32) -> Self {
+        // Shared stereo capture EQ: -1 dB at the bottom, -0.5 dB at 210 Hz.
+        const CENTER: f32 = 210.0;
+        if CENTER >= 0.5 * rate {
+            return Self { b: [1.0, 0.0, 0.0], ..Self::default() };
+        }
+        let gain = powf(10.0, -1.0 / 40.0);
+        let (sin, cos) = sincosf(core::f32::consts::TAU * CENTER / rate);
+        let beta = sqrtf(2.0 * gain) * sin;
+        let sum = gain + 1.0;
+        let diff = gain - 1.0;
+        let a0 = sum + diff * cos + beta;
+        Self {
+            b: [
+                gain * (sum - diff * cos + beta) / a0,
+                2.0 * gain * (diff - sum * cos) / a0,
+                gain * (sum - diff * cos - beta) / a0,
+            ],
+            a: [-2.0 * (diff + sum * cos) / a0, (sum + diff * cos - beta) / a0],
+            state: [[0.0; 2]; 2],
+        }
+    }
+
     fn tune(center: f32, rate: f32) -> Self {
         if center >= 0.5 * rate {
             return Self {
@@ -6017,7 +6042,7 @@ pub struct ConcertGrand {
     /// The microphone chain, retuned whenever a room control moves.
     direct_gain: [f32; 2],
     board_capture_gain: f32,
-    radiation_bands: [RadiationBand; 2],
+    radiation_bands: [RadiationBand; 3],
     /// What each capsule hears of the keyboard, by its own path. See
     /// `KEYBED_OFFSET_M`.
     keybed_gain: [f32; 2],
@@ -6202,7 +6227,7 @@ impl Default for ConcertGrand {
             early_taps: [[(1, 0.0); 6]; 2],
             direct_gain: [1.0; 2],
             board_capture_gain: 1.0,
-            radiation_bands: RADIATION_BAND_CENTERS.map(|center| RadiationBand::tune(center, 48_000.0)),
+            radiation_bands: RadiationBand::output_bands(48_000.0),
             keybed_gain: [1.0; 2],
             reverb_gain: 1.0,
             early_gain: 0.0,
@@ -8774,8 +8799,10 @@ impl StringUnit {
         let mut partials = [Partial::default(); MAX_PARTIALS];
         let mut placed = 0;
         phase!(6, mark);
+        let mut fundamental_width = 0.0;
         for n in 0..count {
-            if placed >= cap || amplitudes[n].abs() < floor {
+            let omit = placed >= cap || amplitudes[n].abs() < floor;
+            if omit && n != 0 {
                 continue;
             }
             let frequency = frequencies[n];
@@ -8874,6 +8901,22 @@ impl StringUnit {
                     cents * (0.9 + 0.4 * hash01((note as u32) << 9 | (n as u32) << 2 | 3)) / 1200.0,
                 ),
             ];
+            // Keep a quarter of the excess unison spread in upper partials.
+            // Measure the fundamental even when it falls below the voice budget.
+            let width = ratios[0].max(ratios[1]).max(ratios[2])
+                - ratios[0].min(ratios[1]).min(ratios[2]);
+            if n == 0 {
+                fundamental_width = width;
+            }
+            if omit {
+                continue;
+            }
+            let ratios = if width > fundamental_width {
+                let factor = 0.25 + 0.75 * fundamental_width / width;
+                ratios.map(|ratio| 1.0 + (ratio - 1.0) * factor)
+            } else {
+                ratios
+            };
             // THE TWO-STAGE DECAY, WITHOUT A SCRIPT.
             //
             // Each component's own rotation carries only the string's
@@ -9920,7 +9963,14 @@ impl StringUnit {
         }
     }
 
-    fn pedal_voices(&mut self, pressure: f32, rail_lifted: bool, sostenuto: bool, serial: u32) {
+    fn pedal_voices(
+        &mut self,
+        pressure: f32,
+        rail_lifted: bool,
+        sostenuto: bool,
+        serial: u32,
+        following: &[VoiceRecord],
+    ) {
         let (thud_coefficient, thud_decay) = self.engine.damper_thud();
         let release_gain = Controls::noise_gain(self.engine.controls.release_noise);
         let rate = self.engine.sample_rate;
@@ -9939,7 +9989,30 @@ impl StringUnit {
         // The halos with them: a halo is a string ringing with its damper
         // up, so the rail lands on it exactly as it lands on a note.
         let thud = (thud_coefficient, thud_decay);
+        // At full rail closure, a key being struck in the same sample has
+        // already raised its own felt. Preserve the living voice the
+        // coordinator chose for that strike so the new blow can merge.
+        let mut keep_lifted = 0u64;
+        if pressure >= 1.0 && self.engine.restrike_merge {
+            for strike in following
+                .iter()
+                .take_while(|record| record.kind == VoiceRecord::STRIKE)
+            {
+                let local = strike.slot as usize >> SECTION_SHIFT;
+                let voice = &self.voices[local];
+                if voice.active
+                    && voice.sustained
+                    && voice.note == strike.note
+                    && voice.channel == strike.channel
+                {
+                    keep_lifted |= 1 << local;
+                }
+            }
+        }
         for slot in unit_slots() {
+            if keep_lifted & (1 << (slot >> SECTION_SHIFT)) != 0 {
+                continue;
+            }
             StringEngine::seat_damper(
                 &mut unit_voice!(self, slot),
                 pressure,
@@ -10148,7 +10221,7 @@ impl StringUnit {
                 count += 1;
             }
         }
-        for record in due.iter().take(count).copied() {
+        for (index, record) in due[..count].iter().copied().enumerate() {
             match record.kind {
                 VoiceRecord::STRIKE => {
                     // The claim is not released here any more. It was, back
@@ -10185,6 +10258,7 @@ impl StringUnit {
                     record.has(VoiceRecord::FLAG_RAIL_LIFTED),
                     record.has(VoiceRecord::FLAG_SOSTENUTO),
                     record.serial,
+                    &due[index + 1..count],
                 ),
                 VoiceRecord::SOSTENUTO => self.sostenuto_voices(
                     record.has(VoiceRecord::FLAG_SOSTENUTO),
@@ -12668,8 +12742,7 @@ impl ConcertGrand {
             return false;
         }
         self.engine.sample_rate = sample_rate as f32;
-        self.radiation_bands =
-            RADIATION_BAND_CENTERS.map(|center| RadiationBand::tune(center, self.engine.sample_rate));
+        self.radiation_bands = RadiationBand::output_bands(self.engine.sample_rate);
         self.section_delay = (maximum_frames as usize).clamp(1, MAX_SECTION_DELAY);
         self.engine.restrike_merge = RESTRIKE_FRESH.get() < 0.5;
         self.tune_board();
@@ -15365,7 +15438,13 @@ mod tests {
             }
             render(&mut piano, (FS * 0.05) as usize, &[note_on(note, 100)]);
             render(&mut piano, (FS * 0.1) as usize, &[note_off(note)]);
-            energy(&render(&mut piano, (FS * 0.3) as usize, &[]))
+            // Compare the struck wire itself. Pedalling also excites the other
+            // strings, so the microphone mix cannot isolate this damper.
+            render(&mut piano, (FS * 0.3) as usize, &[]);
+            piano.voices().filter(|v| v.active && v.note == note)
+                .flat_map(|v| &v.partials[..v.partial_count])
+                .map(|p| (0..LANES).map(|lane| p.lane_magnitude_squared(lane)).sum::<f32>())
+                .sum::<f32>()
         };
         let top = window(100, false) / window(100, true);
         let mid = window(84, false) / window(84, true);
@@ -17532,6 +17611,21 @@ mod tests {
     }
 
     #[test]
+    fn a_restrike_at_rail_closure_preserves_the_ringing_string() {
+        let mut piano = prepared();
+        piano.engine.restrike_merge = true;
+        let pedal = |value| MidiEvent { frame: 0, data: [0xb0, 64, value], length: 3 };
+        render(&mut piano, 512, &[pedal(127), note_on(51, 64), note_on(58, 64)]);
+        render(&mut piano, 512, &[note_off(51), note_off(58)]);
+        assert!(piano.voices().any(|v| v.active && v.note == 51 && v.sustained));
+        render(&mut piano, 1, &[pedal(0), note_on(51, 36)]);
+        let struck = piano.voices().find(|v| v.active && v.note == 51).unwrap();
+        assert!(struck.held && struck.push_in > 0, "the blow must merge into the ringing wire");
+        let other = piano.voices().find(|v| v.active && v.note == 58).unwrap();
+        assert!(!other.held && !other.sustained, "the other damper must seat");
+    }
+
+    #[test]
     fn half_pedal_decays_between_free_and_stopped() {
         // Three copies of the same note, released into three rail
         // positions: fully lifted, half, seated. Half a second later the
@@ -17912,20 +18006,15 @@ mod tests {";
         for index in [15u32, 16] {
             assert!(piano.set_parameter(6 + index, 0.0));
         }
-        // The whole second after the key: since 0.171.16 a damped string
-        // keeps a sideways tail of its own, and in a 33 ms slice 0.2 s out
-        // that tail is what there is, with or without the room. Over the
-        // second, the room's tail and the sympathetic halo are the
-        // difference, and they must be there to be turned off.
-        let wet = {
-            let mut on = prepared();
-            render(&mut on, (FS * 0.3) as usize, &[note_on(60, 110)]);
-            render(&mut on, 64, &[note_off(60)]);
-            energy(&render(&mut on, FS as usize, &[]))
+        // Reflections can cancel the direct signal while the string rings.
+        // Measure the room tail after the damper has taken the struck note.
+        let tail = |piano: &mut ConcertGrand| {
+            render(piano, (FS * 0.3) as usize, &[note_on(60, 110)]);
+            render(piano, FS as usize, &[note_off(60)]);
+            energy(&render(piano, (FS * 0.5) as usize, &[]))
         };
-        render(&mut piano, (FS * 0.3) as usize, &[note_on(60, 110)]);
-        render(&mut piano, 64, &[note_off(60)]);
-        let dry = energy(&render(&mut piano, FS as usize, &[]));
+        let wet = tail(&mut prepared());
+        let dry = tail(&mut piano);
         assert!(dry < wet, "staging at zero is not drier: {dry} vs {wet}");
     }
     #[test]
@@ -19531,10 +19620,10 @@ mod bench {
     /// Nothing about the instrument's sound should move by accident, and
     /// until now nothing stopped it -- these two tests printed their hash and
     /// asserted nothing, so they passed whatever the instrument did.
-    // Concert 09 factory voicing, including attack overtones and lateral bridge radiation.
-    const RENDER_FINGERPRINT: u64 = 0xbbeb_1285_771e_25d6;
+    // Capture B, the shared bass shelf and continuous restrikes at rail closure.
+    const RENDER_FINGERPRINT: u64 = 0x7b15_e700_7220_41fc;
     /// As `RENDER_FINGERPRINT`, for the pedalled scenario.
-    const RENDER_FINGERPRINT_PEDALS: u64 = 0xc563_f8ac_9563_9745;
+    const RENDER_FINGERPRINT_PEDALS: u64 = 0xbf2d_5af3_d74b_ab08;
 
     /// A fingerprint of rendered audio: what the instrument sounds like,
     /// as one number.
