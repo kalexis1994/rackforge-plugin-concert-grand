@@ -455,7 +455,8 @@
       }
 
       async function applyValues(values) {
-        for (const [index, value] of Object.entries(values)) {
+        // Saved voicings that predate adjustable pitch were always at A440.
+        for (const [index, value] of Object.entries({ 201: 440, ...values })) {
           await call("plugin.set_parameter", {
             parameter_index: Number(index),
             value: Number(value),

@@ -176,14 +176,25 @@
   },
   {
    "id": "fortepiano",
-   "name": "Fortepiano",
+   "name": "Walter 440",
    "bank": "factory",
    "category": "Piano",
    "order": 15,
    "tags": [
     "instrument"
    ],
-   "description": "Viennese: light wire at a fraction of the tension"
+   "description": "Viennese Walter with leather hammers and plain bass strings, A4 at 440 Hz"
+  },
+  {
+   "id": "walter-430",
+   "name": "Walter 430",
+   "bank": "factory",
+   "category": "Piano",
+   "order": 16,
+   "tags": [
+    "instrument"
+   ],
+   "description": "The same Viennese Walter tuned to A4 at 430 Hz"
   }
  ]
 }

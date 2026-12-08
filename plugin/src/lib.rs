@@ -24,6 +24,10 @@
 //! boundaries.
 
 mod math;
+mod bridge_bank;
+use bridge_bank::Bridge;
+#[cfg(all(test, feature = "soundboard-baker-lab", not(target_arch = "wasm32")))]
+mod soundboard_baker_lab;
 
 use math::{exp2f, expf, log2f, powf, roundf, sincosf, sqrtf};
 
@@ -290,6 +294,7 @@ fn parameter_bounds(index: u32) -> (f64, f64) {
             (LID_OPEN_RAD.compiled() / DEGREES_TO_RADIANS) as f64,
         ),
         PARAM_PREAMP => (0.0, PREAMP_RANGE_DB.compiled() as f64),
+        PARAM_REFERENCE_PITCH => (400.0, 466.0),
         _ => (0.0, 1.0),
     }
 }
@@ -1038,6 +1043,9 @@ pub fn dump_tuning() -> String {
 }
 
 const LOW_NOTE: u8 = 21;
+// Effective material properties for the plain-bass trial: brass, in Pa and kg/m³.
+const WALTER_BRASS_E: f32 = 105.0e9;
+const WALTER_BRASS_DENSITY: f32 = 8750.0;
 /// The piano compass, A0..=C8.
 const NOTE_COUNT: usize = 88;
 
@@ -1421,6 +1429,8 @@ const PARAM_LEVEL: u32 = 5;
 /// The preamplifier sits past the knobs in the state, at a fixed index of its
 /// own, so adding a knob never moves it and an older state simply lacks it.
 const PARAM_PREAMP: u32 = 200;
+const PARAM_REFERENCE_PITCH: u32 = 201;
+const STANDARD_A4_HZ: f32 = 440.0;
 /// Lab parameters 6..=22: raw multipliers the player sweeps by ear while we
 /// hunt the piano. Each 0..1 value maps to a x0.25..x4 multiplier.
 ///
@@ -1603,7 +1613,8 @@ const PARAM_COUNT: usize = 6 + LAB_COUNT + 19 + KNOB_COUNT;
 /// fingerprint is not this build's keeps its voicing and drops its knobs.
 /// A saved state, as this build writes it: every control, the preamp, the
 /// knob registry's fingerprint, and the era word.
-const STATE_COUNT: usize = PARAM_COUNT + 4;
+const REFERENCE_PITCH_SLOT: usize = PARAM_COUNT + 5;
+const STATE_COUNT: usize = REFERENCE_PITCH_SLOT + 1;
 /// The same layout before the controls carried units, when every one of them
 /// was a nought-to-one fader position. Identical in shape to today's, which
 /// is the whole problem: without a word saying which it is, a session saved
@@ -3501,14 +3512,15 @@ pub static BOARD_BOTTOM_HZ: Knob = Knob::new(45.0);
 /// regimes -- the frequency where the vibration stops seeing a homogeneous
 /// plate and starts being confined between the ribs -- as 1184 Hz on an
 /// Atlas upright, 1394 on a Schimmel, 1589 on a Hohner, 1477 on a Steinway B
-/// and 1355 on a Steinway D. Our 1.1 kHz was below the entire measured
+/// and 1355 on a Steinway D. These are estimates from rib spacing and
+/// mean spruce properties. Our 1.1 kHz was below their entire calculated
 /// range: the bank thinned its modes several hundred hertz too early, right
 /// where the mid-register ladder measures short.
 ///
-/// 1477 Hz is the Steinway B's measured value and this is calibrated against
+/// 1477 Hz is the Steinway B estimate and this is calibrated against
 /// a grand. Swept against the render, the chromatic cost falls 1003.6 at
 /// 1100 to 995.4 here, keeps falling to 986.6 at 1589 and then RISES again
-/// past the measured range -- the optimum lands inside the published data
+/// past that range -- the optimum lands inside the published estimates
 /// rather than beyond it, which is what makes this physics and not curve
 /// fitting. The optimum itself is not taken: 1589 is an upright's number.
 ///
@@ -3547,13 +3559,12 @@ pub static BOARD_BOTTOM_HZ: Knob = Knob::new(45.0);
 /// 19 cm apart drive the computed bays with a correlation of 0.00, while
 /// every pair of strings in this shared bank correlates 1.00. See
 /// `PIANO_MODEL.md`, "A measured soundboard".
-fn board_spacing(frequency: f32, density: f32) -> f32 {
-    const KNEE_HZ: f32 = 1477.0;
+fn board_spacing(frequency: f32, density: f32, knee_hz: f32) -> f32 {
     const FLAT: f32 = 1.0 / 0.06;
-    let spacing = if frequency < KNEE_HZ {
+    let spacing = if frequency < knee_hz {
         FLAT
     } else {
-        let taper = FLAT * powf(frequency / KNEE_HZ, 1.92);
+        let taper = FLAT * powf(frequency / knee_hz, 1.92);
         let floor_overlap = 0.038 * frequency;
         if taper < floor_overlap {
             taper
@@ -5411,6 +5422,7 @@ impl<const PARTIALS: usize> Voice<PARTIALS> {
 /// The performer-facing controls, all normalised 0..=1.
 #[derive(Clone, Copy)]
 struct Controls {
+    bridge: Bridge,
     /// A knob moved through a parameter: the prepare-time state is re-derived at the next block.
     knobs_dirty: bool,
     brightness: f32,
@@ -5459,6 +5471,7 @@ struct Controls {
     /// instrument's design, centred on the calibrated one.
     strike_point: f32,
     tension: f32,
+    reference_pitch: f32,
     /// The lid's angle and the dampers' grip: the two things about a grand
     /// that change without touching the instrument's design.
     lid: f32,
@@ -5471,6 +5484,7 @@ impl Default for Controls {
         // intimate close-miked piano -- small damped room, the pair at the
         // rim, the pattern leaning ribbon-ward for its proximity warmth.
         Self {
+            bridge: Bridge::Concert275,
             knobs_dirty: false,
             brightness: 0.44,
             dynamics: 0.45,
@@ -5529,6 +5543,7 @@ impl Default for Controls {
             last_damper: LAST_DAMPER_NOTE,
             strike_point: 0.125,
             tension: 850.0,
+            reference_pitch: STANDARD_A4_HZ,
             lid: 24.35,
             damper: 1.0,
             clang_falloff: 0.5,
@@ -5652,7 +5667,8 @@ impl Controls {
     /// which is the trade -- a lighter scale is fatter and less jangly, with
     /// a third of the inharmonicity and correspondingly less stretch.
     fn tension_newtons(&self) -> f32 {
-        self.tension
+        let ratio = self.reference_pitch / STANDARD_A4_HZ;
+        self.tension * (ratio * ratio)
     }
 
     /// How much of the damper's grip the felt actually delivers. Below centre
@@ -5732,6 +5748,7 @@ impl Controls {
             PARAM_SIZE => self.size,
             PARAM_STRIKE_POINT => self.strike_point,
             PARAM_TENSION => self.tension,
+            PARAM_REFERENCE_PITCH => self.reference_pitch,
             PARAM_LID => self.lid,
             PARAM_DAMPER => self.damper,
             PARAM_CLANG_FALLOFF => self.clang_falloff,
@@ -5787,6 +5804,7 @@ impl Controls {
             PARAM_SIZE => self.size = value,
             PARAM_STRIKE_POINT => self.strike_point = value,
             PARAM_TENSION => self.tension = value,
+            PARAM_REFERENCE_PITCH => self.reference_pitch = value,
             PARAM_LID => self.lid = value,
             PARAM_DAMPER => self.damper = value,
             PARAM_CLANG_FALLOFF => self.clang_falloff = value,
@@ -5945,6 +5963,9 @@ pub struct ConcertGrand {
     board: [BoardMode; BOARD_MODES],
     /// Parallel to `board`, read only while the bank is being built.
     board_cold: [BoardCold; BOARD_MODES],
+    structural_count: usize,
+    active_bridge: Bridge,
+    bridge_ports: [[f32; BOARD_DRIVE_POINTS]; 128],
     /// `cos(pi q x_j)` and `sin(pi q x_j)` over the drive points `x_j = j / (J - 1)`:
     /// the transforms every board mode reads its excitation from.
     drive_basis_cos: [[f32; BOARD_DRIVE_POINTS]; BOARD_DRIVE_POINTS],
@@ -6174,6 +6195,9 @@ impl Default for ConcertGrand {
             // action. No multiplier can scale a source that is not there.
             board: [BoardMode::default(); BOARD_MODES],
             board_cold: [BoardCold::default(); BOARD_MODES],
+            structural_count: 0,
+            active_bridge: Bridge::Legacy,
+            bridge_ports: [[0.0; BOARD_DRIVE_POINTS]; 128],
             drive_basis_cos: [[0.0; BOARD_DRIVE_POINTS]; BOARD_DRIVE_POINTS],
             drive_basis_sin: [[0.0; BOARD_DRIVE_POINTS]; BOARD_DRIVE_POINTS],
             pair_next: 0,
@@ -6726,6 +6750,8 @@ static SWEEP_OVERRIDE: std::sync::Mutex<Option<SweepOverride>> = std::sync::Mute
 /// Normalised units: string modal masses are 1, the hammer carries `mass`.
 #[derive(Clone, Copy)]
 struct StrikeConfiguration {
+    #[cfg(feature = "walter-leather-contact")]
+    leather_contact: bool,
     x0: f32,
     contact_width: f32,
     mass: f32,
@@ -6867,6 +6893,8 @@ fn integrate_contact(
         configuration
     };
     let StrikeConfiguration {
+        #[cfg(feature = "walter-leather-contact")]
+        leather_contact,
         x0,
         contact_width,
         mass,
@@ -6998,6 +7026,17 @@ fn integrate_contact(
             // Chabassier et al. (M2AN 2014): the felt exponent varies from
             // ~1.5 in the bass to ~3.5 in the treble, not one fixed power.
             let compressed = powf(felt, exponent);
+            // Effective covering over a rigid core. Shallow compression meets
+            // the soft surface; deeper compression progressively loads the
+            // backing. The trial multipliers range from 0.5 to 2 and meet
+            // the baseline at the reference compression. These are listening
+            // parameters, not force measurements of the Yale instrument.
+            #[cfg(feature = "walter-leather-contact")]
+            let compressed = if leather_contact {
+                compressed * (0.5 + 1.5 * felt / (felt + 2.0 * FELT_REFERENCE_COMPRESSION_M.get()))
+            } else {
+                compressed
+            };
             history = history * history_keep + compressed * (1.0 - history_keep);
             (stiffness * (compressed - stulov_epsilon * history)).max(0.0)
         } else {
@@ -7209,6 +7248,11 @@ impl StringEngine {
         (amplitude, decay)
     }
 
+    fn register_position(&self, f0: f32) -> f32 {
+        let a0 = self.controls.reference_pitch / 16.0;
+        (12.0 * log2f(f0.max(1.0) / a0) / 87.0).clamp(0.0, 1.0)
+    }
+
     /// How readily this string gives its energy to the bridge, against the
     /// tenor string the bridge loss is calibrated on. The rate at which a
     /// string loses energy through its termination goes as the bridge's
@@ -7218,7 +7262,7 @@ impl StringEngine {
     /// Measured on two references, a bass string's partial at 220 Hz rings
     /// three times longer than a tenor fundamental at the same frequency.
     fn bridge_speed_factor(&self, f0: f32) -> f32 {
-        let position = (12.0 * log2f(f0.max(1.0) / 27.5) / 87.0).clamp(0.0, 1.0);
+        let position = self.register_position(f0);
         let speed = 2.0 * self.string_length(position) * f0;
         // What the bridge takes from a string goes as the bridge's admittance
         // over the string's wave impedance, Z = mu * c: a wound A0 string
@@ -7342,7 +7386,29 @@ impl StringEngine {
         } else {
             self.controls.clang_plain
         };
-        powf(reach, falloff) * wound
+        let blend = self.walter_bass_weight(position);
+        powf(reach, falloff) * (wound + blend * (self.controls.clang_plain - wound))
+    }
+
+    // Latcham (1998), W/c.1805a: F1/F#1 .90 mm, G#1/A1 .80 mm,
+    // C2/C#2 .73 mm. Proxy for the Yale Walter; ease into the existing
+    // scale above the last documented gauge instead of inventing the tenor.
+    fn walter_bass_weight(&self, position: f32) -> f32 {
+        if cfg!(feature = "walter-plain-bass") && self.controls.bridge == Bridge::Fortepiano {
+            let note = LOW_NOTE as f32 + position * (NOTE_COUNT - 1) as f32;
+            let t = ((note - 37.0) / 12.0).clamp(0.0, 1.0);
+            1.0 - t * t * (3.0 - 2.0 * t)
+        } else {
+            0.0
+        }
+    }
+
+    fn walter_wire_diameter(&self, position: f32) -> f32 {
+        let note = LOW_NOTE as f32 + position * (NOTE_COUNT - 1) as f32;
+        let diameter_mm = 0.90 - 0.10 * ((note - 30.0) / 2.0).clamp(0.0, 1.0)
+            - 0.07 * (note - 35.0).clamp(0.0, 1.0);
+        // Re-gauge relative to the factory scale when the user varies tension.
+        diameter_mm * 0.001 * sqrtf(self.controls.tension / 340.0)
     }
 
     /// Fits published inharmonicity measurements: a quadratic in log-space,
@@ -7374,8 +7440,23 @@ impl StringEngine {
         let position = (note - LOW_NOTE) as f32 / (NOTE_COUNT - 1) as f32;
         let scale = self.controls.scale_at(position);
         let square = scale * scale;
-        let tension = self.controls.tension_newtons() / STRING_TENSION_N.get();
-        powf(10.0, exponent) * tension / (square * square * square)
+        // The scale control specifies wire gauge at A440. Retuning a fixed wire
+        // changes operating tension by r² and bending inharmonicity by 1/r².
+        let ratio = self.controls.reference_pitch / STANDARD_A4_HZ;
+        let tension = (self.controls.tension / STRING_TENSION_N.get()) / (ratio * ratio);
+        let baseline = powf(10.0, exponent) * tension / (square * square * square);
+        let blend = self.walter_bass_weight(position);
+        if blend > 0.0 {
+            let length = self.string_length(position);
+            let pitch = self.controls.reference_pitch * powf(2.0, (n - 69.0) / 12.0);
+            let speed = 2.0 * length * pitch;
+            let diameter = self.walter_wire_diameter(position);
+            // B = pi^2 EI/(T L^2), I/A = d^2/16 and T = rho A c^2.
+            let ratio = core::f32::consts::PI * diameter / (4.0 * speed * length);
+            let solid = WALTER_BRASS_E / WALTER_BRASS_DENSITY * ratio * ratio;
+            return baseline + blend * (solid - baseline);
+        }
+        baseline
     }
 
     fn contact_time(&self, note: u8, velocity: f32) -> f32 {
@@ -7684,7 +7765,7 @@ impl StringEngine {
     /// scaling it with the reflections as the coherent stage is cut it to
     /// a second and a half.
     fn slow_bridge_factor(&self, f0: f32) -> f32 {
-        let position = (12.0 * log2f(f0.max(1.0) / 27.5) / 87.0).clamp(0.0, 1.0);
+        let position = self.register_position(f0);
         let speed = 2.0 * self.string_length(position) * f0;
         self.string_impedance_factor(position, speed)
             .clamp(0.05, SLOW_FACTOR_CAP.get())
@@ -7717,7 +7798,7 @@ impl StringEngine {
         // slow stage keeps a share of the radiation channel. Without it the
         // top of the compass rang 2.3x too long once it dephased.
         let top = Self::top_octave(
-            (12.0 * log2f(f0.max(1.0) / 440.0) + 69.0 - LOW_NOTE as f32) / (NOTE_COUNT - 1) as f32,
+            (12.0 * log2f(f0.max(1.0) / self.controls.reference_pitch) + 69.0 - LOW_NOTE as f32) / (NOTE_COUNT - 1) as f32,
         );
         let rate = LN_1000 / (SLOW_STAGE_RATIO.get() * string)
             + bending
@@ -7727,7 +7808,7 @@ impl StringEngine {
                 * Self::radiation_efficiency(radiating)
                 * self.slow_bridge_factor(f0)
             + SLOW_WIRE_SHARE.get()
-                * Self::viscoelastic_loss(radiating, f0)
+                * self.viscoelastic_loss(radiating, f0)
                 * self.slow_bridge_factor(f0);
         (LN_1000 / rate) * (0.5 + 1.5 * self.controls.decay) * self.hf_life(frequency)
     }
@@ -7821,7 +7902,14 @@ impl StringEngine {
     /// tenor, to the measured power.
     fn string_impedance_factor(&self, position: f32, speed: f32) -> f32 {
         let gauge = self.string_gauge(position) / BRIDGE_REFERENCE_GAUGE_M.get();
-        let impedance = gauge * gauge * speed / BRIDGE_REFERENCE_SPEED.get();
+        let mut area_ratio = gauge * gauge;
+        let blend = self.walter_bass_weight(position);
+        if blend > 0.0 {
+            let diameter = self.walter_wire_diameter(position) / BRIDGE_REFERENCE_GAUGE_M.get();
+            let solid = (WALTER_BRASS_DENSITY / 7850.0) * diameter * diameter;
+            area_ratio += blend * (solid - area_ratio);
+        }
+        let impedance = area_ratio * speed / BRIDGE_REFERENCE_SPEED.get();
         powf(1.0 / impedance.max(1e-3), BRIDGE_IMPEDANCE_POWER.get())
     }
 
@@ -7876,7 +7964,7 @@ impl StringEngine {
                 * self.bridge_speed_factor(f0)
                 + bending)
                 / treble_life.max(0.05)
-            + Self::viscoelastic_loss(radiating, f0) * self.bridge_speed_factor(f0);
+            + self.viscoelastic_loss(radiating, f0) * self.bridge_speed_factor(f0);
         // There is no register correction here any more, and that is the
         // point. One used to divide the whole note by up to 2.6 because the
         // bass rang too long; but the bass rang too long because the curve
@@ -7900,17 +7988,17 @@ impl StringEngine {
     /// and 200 ms -- a T60 near half a second -- where the bridge channel
     /// alone let it ring three times longer, and a C7's fundamental at
     /// 2.1 kHz keeps its 1.7 s. STRING_HF_LOSS is the rate at 4.4 kHz, 1/s.
-    fn viscoelastic_loss(frequency: f32, f0: f32) -> f32 {
+    fn viscoelastic_loss(&self, frequency: f32, f0: f32) -> f32 {
         let r = frequency / 4400.0;
-        STRING_HF_LOSS.get() * r * r * Self::wire_loss_factor(f0)
+        STRING_HF_LOSS.get() * r * r * self.wire_loss_factor(f0)
     }
 
     /// How much more than the fitted rate this string's wire loses: one
     /// below `WIRE_LOSS_FROM`, `WIRE_LOSS_TOP` at C8, log-linear between.
     /// `powf(1.0, x)` is exactly one, so a top of 1.0 leaves every note as it
     /// was.
-    fn wire_loss_factor(f0: f32) -> f32 {
-        let position = (12.0 * log2f(f0.max(1.0) / 27.5) / 87.0).clamp(0.0, 1.0);
+    fn wire_loss_factor(&self, f0: f32) -> f32 {
+        let position = self.register_position(f0);
         let from = WIRE_LOSS_FROM;
         let reach = ((position - from) / (1.0 - from)).clamp(0.0, 1.0);
         powf(WIRE_LOSS_TOP.get().max(0.01), reach)
@@ -7978,6 +8066,19 @@ impl StringUnit {
         #[cfg(test)]
         let mut mark = std::time::Instant::now();
         let index = (note.clamp(LOW_NOTE, LOW_NOTE + NOTE_COUNT as u8 - 1) - LOW_NOTE) as usize;
+        // Extra strings in this course, shared by contact and free vibration.
+        // Yale's Walter & Sohn (ca. 1810) is triple-strung from F1 to F7.
+        let (course_second, course_third) = if cfg!(feature = "walter-trichord")
+            && self.engine.controls.bridge == Bridge::Fortepiano
+            && (29..=101).contains(&note)
+        {
+            (1.0, 1.0)
+        } else {
+            (
+                ((index as f32 - 5.0) / 5.0).clamp(0.0, 1.0),
+                ((index as f32 - 9.0) / 6.0).clamp(0.0, 1.0),
+            )
+        };
 
         // Una corda: the shifted hammer meets the strings with softer felt
         // (the unworn side) and strikes one string fewer.
@@ -8076,6 +8177,7 @@ impl StringUnit {
         // the felt hardens during contact. Floored above the fundamental so
         // the shortest treble strings keep their first partial.
         let position = index as f32 / (NOTE_COUNT - 1) as f32;
+        let plain_bass = self.engine.walter_bass_weight(position);
         // Tension modulation: a hard blow stretches the string, starting the
         // note sharp; the extra tension relaxes over ~250 ms. Strongest on
         // the heavy bass strings (Askenfelt & Jansson report several cents).
@@ -8212,6 +8314,7 @@ impl StringUnit {
             let winding = 1.0
                 + ((0.35 - position) / 0.35).clamp(0.0, 1.0)
                     * 0.0012
+                    * (1.0 - plain_bass)
                     * (nf / 40.0)
                     * (hash01((note as u32) << 11 | (n as u32) << 4 | 9) - 0.5);
             let frequency = nf * f0 * sqrtf(1.0 + b * nf * nf) * winding;
@@ -8347,11 +8450,15 @@ impl StringUnit {
                 let wave_speed = 2.0 * length * f0;
                 let string_mass =
                     self.engine.controls.tension_newtons() / (wave_speed * wave_speed) * length;
-                // A0 to ~E1 single-strung, doubled through the wound bass,
-                // three from ~C2 -- the same stringing the unison uses.
-                let strings_struck = 1.0
-                    + ((index as f32 - 5.0) / 5.0).clamp(0.0, 1.0)
-                    + ((index as f32 - 9.0) / 6.0).clamp(0.0, 1.0);
+                let string_mass = if plain_bass > 0.0 {
+                    let diameter = self.engine.walter_wire_diameter(position);
+                    let solid = WALTER_BRASS_DENSITY * core::f32::consts::FRAC_PI_4
+                        * diameter * diameter * length;
+                    string_mass + plain_bass * (solid - string_mass)
+                } else {
+                    string_mass
+                };
+                let strings_struck = 1.0 + course_second + course_third;
                 // Curved, not linear: hammer heads taper fast out of the
                 // bass. 11 g at A0, ~5.2 g at C4, 3.5 g at the top -- the
                 // published Yamaha/Renner schedules. A linear taper put 7.8 g
@@ -8503,6 +8610,8 @@ impl StringUnit {
                         exponent - house_exponent,
                     );
                 let strike_configuration = StrikeConfiguration {
+                    #[cfg(feature = "walter-leather-contact")]
+                    leather_contact: self.engine.controls.bridge == Bridge::Fortepiano,
                     x0,
                     // Hard blows compress the felt and narrow the contact,
                     // the same law the recipe used.
@@ -8870,11 +8979,8 @@ impl StringUnit {
             // subsequent life -- fast coherent decay, dephasing, the long
             // trapped tail, the churn -- is simulated through the bridge
             // coupling below, not scripted here.
-            // How many strings this note actually has: single to ~E1,
-            // doubled through the wound bass, three from ~C2 upward -- the
-            // same stringing the hammer divides its mass over.
-            let second = ((index as f32 - 5.0) / 5.0).clamp(0.0, 1.0) * (1.0 - 0.4 * shift);
-            let third_string = ((index as f32 - 9.0) / 6.0).clamp(0.0, 1.0) * (1.0 - 0.75 * shift);
+            let second = course_second * (1.0 - 0.4 * shift);
+            let third_string = course_third * (1.0 - 0.75 * shift);
             // Equal strings, equal shares. The old split gave the "second
             // string" 0.44 and the third 0.22 of the note, which is not how
             // a unison is strung.
@@ -8965,6 +9071,11 @@ impl StringUnit {
             // motion even when the net force of the unison cancels. Split
             // the passive load between the common loss and the coherent
             // projection. Their sum for in-phase motion stays the same.
+            #[cfg(feature = "bridge-mobility-decay")]
+            let (bridge_rate, orthogonal_rate) = {
+                let factor = self.engine.controls.bridge.partial_load(note, frequency, board_decay);
+                (bridge_rate * factor, orthogonal_rate * factor)
+            };
             let intrinsic = self.engine.decay_per_sample(slow_t60);
             let slow_bridge_rate = bridge_rate * bridge_leak + orthogonal_rate;
             let intrinsic = intrinsic * expf(-slow_bridge_rate / sample_rate);
@@ -9585,8 +9696,15 @@ impl StringUnit {
         }
         // Read before the voice is borrowed: this consults the scale, and the
         // borrow checker is right that the two cannot overlap.
+        let along = self.engine.controls.bridge.drive_position(note, position);
         let clang_register = self.engine.clang_register(position);
         let firmness = StringEngine::damper_firmness(serial, note);
+        let mut longitudinal_first = LONGITUDINAL_RATIO.get() * f0;
+        if plain_bass > 0.0 {
+            let solid = sqrtf(WALTER_BRASS_E / WALTER_BRASS_DENSITY)
+                / (2.0 * self.engine.string_length(position));
+            longitudinal_first += plain_bass * (solid - longitudinal_first);
+        }
         phase!(3, mark);
         let voice = self.claim_voice(slot);
         #[cfg(feature = "hammer-board-pulse")]
@@ -9648,7 +9766,6 @@ impl StringUnit {
         // figure directly: the longitudinal fundamental sits "around 16 to 20
         // times higher than that of the transverse vibration", and it holds
         // across the instrument because scale design keeps it there.
-        let longitudinal_first = LONGITUDINAL_RATIO.get() * f0;
         // The strike's own kick into the compressional modes: a pulse the
         // length of the contact, rung at their own frequencies and dead
         // within tens of milliseconds. Wound strings take it hardest, and
@@ -9779,9 +9896,6 @@ impl StringUnit {
         voice.thump_seed = thump_seed;
         voice.pan_left = pan_left;
         {
-            // The bridge from A0 to C8, as the key position for now: the
-            // bass bridge's own geometry is a later measurement.
-            let along = position.clamp(0.0, 1.0) * (BOARD_DRIVE_POINTS - 1) as f32;
             let index = (along as usize).min(BOARD_DRIVE_POINTS - 2);
             voice.drive_index = index;
             voice.drive_frac = (along - index as f32).clamp(0.0, 1.0);
@@ -10336,6 +10450,9 @@ impl ConcertGrand {
     /// stretch interpolated in cents between anchors. Railsback's curve is
     /// the output of this procedure, not an input to it.
     fn tune(&mut self) {
+        if self.engine.fundamental[(69 - LOW_NOTE) as usize] != self.engine.controls.reference_pitch {
+            self.tune_open_strings();
+        }
         for index in 0..NOTE_COUNT {
             self.engine.inharmonicity[index] =
                 self.engine.inharmonicity_for(LOW_NOTE + index as u8);
@@ -10375,7 +10492,7 @@ impl ConcertGrand {
             let stretched = below_cents + (above_cents - below_cents) * fraction;
             let semitones = index as f32 - a4 as f32;
             self.engine.fundamental[index] =
-                440.0 * powf(2.0, semitones / 12.0 + stretched / 1200.0);
+                self.engine.controls.reference_pitch * powf(2.0, semitones / 12.0 + stretched / 1200.0);
         }
     }
 
@@ -10405,7 +10522,7 @@ impl ConcertGrand {
         }
         for q in 0..BOARD_DRIVE_POINTS {
             for j in 0..BOARD_DRIVE_POINTS {
-                let x = j as f32 / (BOARD_DRIVE_POINTS - 1) as f32;
+                let x = self.engine.controls.bridge.key_fraction(j);
                 let (sin, cos) = sincosf(core::f32::consts::PI * q as f32 * x);
                 self.drive_basis_cos[q][j] = cos;
                 self.drive_basis_sin[q][j] = sin;
@@ -10423,7 +10540,8 @@ impl ConcertGrand {
         } else {
             0.45 * self.engine.sample_rate
         };
-        let mut index = 0;
+        self.structural_count = self.tune_structural_modes(ceiling, loss);
+        let mut index = self.structural_count;
         // The measured low modes first: where the reference's board puts
         // them, each with the ripple the taps read there. `measured` is
         // their share; the statistical modes under the same knee carry the
@@ -10431,6 +10549,9 @@ impl ConcertGrand {
         // can settle it live.
         let measured = BOARD_MEASURED_MODES.get().clamp(0.0, 1.0);
         if measured > 0.0 {
+            for mode in &mut self.board[..self.structural_count] {
+                mode.drive *= 1.0 - measured;
+            }
             let modes = BOARD_LOW_MODES;
             for (i, (hz, ripple_db)) in modes.iter().copied().enumerate() {
                 if index >= BOARD_MODES || hz >= ceiling {
@@ -10471,20 +10592,30 @@ impl ConcertGrand {
         // from the slot would re-roll every drawn mode's jitter, pan,
         // strength and sign the moment the knob left zero -- a different
         // bank above the knee, not a different bank below it.
+        // Table 1, Boutillon/Ege/Paulello. Other instruments retain the house estimate.
+        let knee_hz = if self.active_bridge == Bridge::Concert274 { 1355.0 } else { 1477.0 };
         let mut drawn = 0u32;
         while index < BOARD_MODES && frequency < ceiling {
             let seed = drawn;
             drawn += 1;
             // ±3% of the local spacing, so neighbouring modes crowd and part
             // the way a real plate's do instead of marching in step.
-            let spacing_here = board_spacing(frequency, density);
+            let spacing_here = board_spacing(frequency, density, knee_hz);
             let jitter = 0.06 * (hash01(0xB0A2D ^ seed << 3) - 0.5);
             #[cfg(feature = "board-modal-overlap")]
             let placed = frequency + (0.5 * (frequency + spacing_here)) * jitter;
             #[cfg(not(feature = "board-modal-overlap"))]
             let placed = frequency * (1.0 + jitter);
-            // A real plate's mobility is ragged: per-mode strength swings
-            // ~±8 dB — a bank of equal modes is only a volume knob.
+            let upper = if self.active_bridge == Bridge::Legacy {
+                1.0
+            } else {
+                bridge_bank::upper_weight(placed)
+            };
+            if upper == 0.0 {
+                frequency += spacing_here;
+                continue;
+            }
+            // A real plate's mobility is ragged: per-mode strength varies.
             let strength = 0.65 + 0.8 * hash01(0xF00D ^ seed << 7);
             let (mut mode, cold) = self.board_mode(
                 seed,
@@ -10494,7 +10625,8 @@ impl ConcertGrand {
                 strength,
             );
             self.board_cold[index] = cold;
-            if placed < BOARD_MEASURED_KNEE_HZ {
+            mode.drive *= upper;
+            if self.active_bridge == Bridge::Legacy && placed < BOARD_MEASURED_KNEE_HZ {
                 mode.drive *= 1.0 - measured;
             }
             let (y1, y2) = (self.board[index].y1, self.board[index].y2);
@@ -10550,6 +10682,10 @@ impl ConcertGrand {
             ((j as f32 + 0.5) / ACROSS as f32 - 0.5) * BOARD_WIDTH_M
         });
         let sample_rate = self.engine.sample_rate;
+        for index in from..to.min(self.structural_count) {
+            self.structural_pair(index, capsules, reference, pattern, speed);
+        }
+        let from = from.max(self.structural_count).min(to);
         for (mode, cold) in self.board[from..to]
             .iter_mut()
             .zip(self.board_cold[from..to].iter())
@@ -10948,6 +11084,7 @@ impl ConcertGrand {
 
     fn tune_open_strings(&mut self) {
         for (string, (frequency, t60, pan)) in self.open_strings.iter_mut().zip(OPEN_STRINGS) {
+            let frequency = frequency * (self.engine.controls.reference_pitch / STANDARD_A4_HZ);
             *string = if frequency < 0.45 * self.engine.sample_rate {
                 let mut tuned = BodyMode::tune(frequency, t60, pan, self.engine.sample_rate);
                 // A long string's bandwidth is under a hertz: at unit peak
@@ -11769,12 +11906,24 @@ impl ConcertGrand {
             let mut board_left = 0.0;
             let mut board_right = 0.0;
             let mut board_room = 0.0;
-            for mode in self.board.iter_mut().take(self.board_count) {
+            for (mode, weights) in self.board[..self.structural_count]
+                .iter_mut()
+                .zip(&self.bridge_ports)
+            {
+                let input = weights.iter().zip(&drive_points).map(|(w,p)| w*p).sum();
+                let (left, right, room) = mode.tick_pair(input);
+                board_left += left;
+                board_right += right;
+                board_room += room;
+            }
+            for mode in &mut self.board[self.structural_count..self.board_count] {
                 let (left, right, room) = mode.tick_pair(mode.excitation(&cos_t, &sin_t));
                 board_left += left;
                 board_right += right;
                 board_room += room;
             }
+            #[cfg(all(test, feature = "soundboard-baker-lab", not(target_arch = "wasm32")))]
+            soundboard_baker_lab::observe_frame(&drive_points, &mut board_left, &mut board_right, &mut board_room);
             // The rim: below its first mode the board radiates almost nothing.
             board_left = rim_pass(&mut self.rim[0], &self.rim_coef, board_left);
             board_right = rim_pass(&mut self.rim[1], &self.rim_coef, board_right);
@@ -12656,13 +12805,15 @@ fn state_words(controls: &Controls) -> [f32; STATE_COUNT] {
     values[PARAM_COUNT + 1] = f32::from_bits(knob_registry_fingerprint());
     values[PARAM_COUNT + 2] = f32::from_bits(STATE_ERA_UNITS);
     values[PARAM_COUNT + 3] = f32::from_bits(state_layout_word());
+    values[PARAM_COUNT + 4] = f32::from_bits(controls.bridge.word());
+    values[REFERENCE_PITCH_SLOT] = controls.reference_pitch;
     values
 }
 
 /// A units-era state from another layout, re-laid into this one. None
 /// when the state is not of the units era or is already this layout.
 fn relaid_state(state: &[u8]) -> Option<[u8; STATE_COUNT * 4]> {
-    if !state.len().is_multiple_of(4) || state.len() == STATE_COUNT * 4 {
+    if !state.len().is_multiple_of(4) {
         return None;
     }
     // No allocation: the plugin is `no_std` on wasm. A state longer than
@@ -12676,8 +12827,17 @@ fn relaid_state(state: &[u8]) -> Option<[u8; STATE_COUNT * 4]> {
     for (word, chunk) in words.iter_mut().zip(state.as_chunks::<4>().0) {
         *word = f32::from_le_bytes(*chunk);
     }
-    // The era word is last (before the layout word) or last of all.
-    let (era_at, layout) = if words[n - 2].to_bits() == STATE_ERA_UNITS {
+    // Current states append reference pitch after the bridge identity.
+    if n == STATE_COUNT && words[PARAM_COUNT + 2].to_bits() == STATE_ERA_UNITS
+        && words[PARAM_COUNT + 3].to_bits() == state_layout_word()
+    {
+        return None;
+    }
+    // Older states ended with the bridge, layout or era word.
+    let bridge = Bridge::from_word(words[n - 1].to_bits());
+    let (era_at, layout) = if n >= 5 && bridge.is_some() && words[n - 3].to_bits() == STATE_ERA_UNITS {
+        (n - 3, Some(words[n - 2].to_bits()))
+    } else if words[n - 2].to_bits() == STATE_ERA_UNITS {
         (n - 2, Some(words[n - 1].to_bits()))
     } else if words[n - 1].to_bits() == STATE_ERA_UNITS {
         (n - 1, None)
@@ -12716,6 +12876,7 @@ fn relaid_state(state: &[u8]) -> Option<[u8; STATE_COUNT * 4]> {
     values[PARAM_COUNT] = words[old_param_count];
     values[PARAM_COUNT + 2] = f32::from_bits(STATE_ERA_UNITS);
     values[PARAM_COUNT + 3] = f32::from_bits(state_layout_word());
+    values[PARAM_COUNT + 4] = f32::from_bits(bridge.unwrap_or(Bridge::Legacy).word());
     let mut out = [0u8; STATE_COUNT * 4];
     for (chunk, value) in out.as_chunks_mut::<4>().0.iter_mut().zip(values) {
         chunk.copy_from_slice(&value.to_le_bytes());
@@ -12790,6 +12951,7 @@ impl ConcertGrand {
         for mode in &mut self.board {
             mode.y1 = 0.0;
             mode.y2 = 0.0;
+            mode.v1 = 0.0;
         }
         self.halo = [[0.0; HALO_BUFFER]; 4];
         self.halo_lp = 0.0;
@@ -12805,7 +12967,7 @@ impl ConcertGrand {
 
     pub fn set_parameter(&mut self, index: u32, value: f64) -> bool {
         let accepted = self.engine.controls.set(index, value);
-        if accepted && index >= KNOB_PARAM_BASE {
+        if accepted && index >= KNOB_PARAM_BASE && index != PARAM_REFERENCE_PITCH {
             self.board_dirty = true;
             self.room_dirty = true;
             self.scale_dirty = true;
@@ -12830,7 +12992,7 @@ impl ConcertGrand {
             // while the slider moves.
             self.room_dirty = true;
         }
-        if accepted && (index == PARAM_SIZE || index == PARAM_TENSION) {
+        if accepted && matches!(index, PARAM_SIZE | PARAM_TENSION | PARAM_REFERENCE_PITCH) {
             // Size moves every speaking length, so the whole scale is
             // re-derived: densities, inharmonicity and the stretch that
             // follows from it. A retune, not a multiplier.
@@ -12968,6 +13130,7 @@ impl ConcertGrand {
             // than anyone else's, which is where its clarity comes from.
             // A0 ~2.10 m.
             "concert-308" => Controls {
+                bridge: Bridge::Concert308,
                 lab: voiced(&[(LAB_FELT, 0.60), (LAB_HF, 0.43)]),
                 size: 2.1,
                 brightness: 0.62,
@@ -12983,6 +13146,7 @@ impl ConcertGrand {
             // Bösendorfer 280VC, 280 cm: warm and singing, a drier attack,
             // the bass its signature. A0 ~2.02 m.
             "concert-280" => Controls {
+                bridge: Bridge::Concert280,
                 lab: voiced(&[(LAB_FELT, 0.45), (LAB_HF, 0.45)]),
                 size: 2.02,
                 brightness: 0.36,
@@ -12999,6 +13163,7 @@ impl ConcertGrand {
             // this model is calibrated against is a Yamaha, so this profile
             // sits closest to the factory instrument. A0 ~2.00 m.
             "concert-275" => Controls {
+                bridge: Bridge::Concert275,
                 lab: voiced(&[(LAB_FELT, 0.62), (LAB_HF, 0.37)]),
                 size: 2.0,
                 brightness: 0.60,
@@ -13013,6 +13178,7 @@ impl ConcertGrand {
             // itself at low velocities. A0 ~1.98 m.
             // Steinway D: 71 dampers, the last on G6.
             "concert-274" => Controls {
+                bridge: Bridge::Concert274,
                 last_damper: 91,
                 lab: voiced(&[(LAB_FELT, 0.50), (LAB_HF, 0.41)]),
                 size: 1.98,
@@ -13032,6 +13198,7 @@ impl ConcertGrand {
             // between the D's richness and the CFX's edge, because that is
             // what the class is for. A0 ~1.81 m.
             "concert-227" => Controls {
+                bridge: Bridge::Concert227,
                 lab: voiced(&[(LAB_FELT, 0.55), (LAB_HF, 0.39)]),
                 size: 1.8,
                 brightness: 0.52,
@@ -13048,6 +13215,7 @@ impl ConcertGrand {
             // is where it gives ground, which is exactly what Size expresses.
             // A0 ~1.65 m.
             "salon-211" => Controls {
+                bridge: Bridge::Salon211,
                 lab: voiced(&[(LAB_FELT, 0.51), (LAB_HF, 0.37)]),
                 size: 1.65,
                 brightness: 0.47,
@@ -13064,6 +13232,7 @@ impl ConcertGrand {
             // A0 ~1.45 m.
             // The smaller Steinways carry 67 dampers, the last on D#6.
             "parlour-185" => Controls {
+                bridge: Bridge::Parlour185,
                 last_damper: 87,
                 lab: voiced(&[(LAB_FELT, 0.53), (LAB_HF, 0.31)]),
                 size: 1.44,
@@ -13080,6 +13249,7 @@ impl ConcertGrand {
             // A five-foot baby grand: a foreshortened bass under an ordinary
             // treble, which is the whole character of the thing. A0 ~1.09 m.
             "baby-150" => Controls {
+                bridge: Bridge::Baby150,
                 last_damper: 87,
                 lab: voiced(&[(LAB_FELT, 0.55), (LAB_HF, 0.27)]),
                 size: 1.1,
@@ -13092,12 +13262,12 @@ impl ConcertGrand {
                 mic_distance: 0.683,
                 ..Controls::default()
             },
-            // A 52-inch professional upright. Its bass string is LONGER than
-            // a five-foot grand's -- 1.37 m against 1.09 -- which is why tall
-            // uprights beat small grands where it matters.
+            // A 52-inch upright. The K-600, the board's class reference,
+            // has a 1.280 m speaking length on its first string.
             "upright-52" => Controls {
+                bridge: Bridge::Upright52,
                 lab: voiced(&[(LAB_FELT, 0.58), (LAB_HF, 0.25)]),
-                size: 1.38,
+                size: if cfg!(feature = "upright-bass-scale") { 1.280 } else { 1.38 },
                 brightness: 0.52,
                 tension: 850.0,
                 strike_point: 0.1291,
@@ -13109,10 +13279,11 @@ impl ConcertGrand {
                 action: 1.0,
                 ..Controls::default()
             },
-            // A 45-inch studio upright. A0 ~1.22 m.
+            // The 114 cm K-200 has a 1.157 m A0 speaking length.
             "upright-studio" => Controls {
+                bridge: Bridge::UprightStudio,
                 lab: voiced(&[(LAB_FELT, 0.60), (LAB_HF, 0.21)]),
-                size: 1.22,
+                size: if cfg!(feature = "upright-bass-scale") { 1.157 } else { 1.22 },
                 brightness: 0.55,
                 tension: 862.0,
                 strike_point: 0.1316,
@@ -13169,6 +13340,7 @@ impl ConcertGrand {
             // Detune is the half worth being careful with, because the scale
             // is already spending the budget.
             "player-upright" => Controls {
+                bridge: Bridge::UprightStudio,
                 lab: voiced(&[
                     (LAB_FELT, 0.62),
                     (LAB_HF, 0.29),
@@ -13195,7 +13367,9 @@ impl ConcertGrand {
             // instrument, strung at a fraction of the tension on far lighter
             // wire, with leather-covered hammers. This is the profile the
             // widened tension travel exists for.
-            "fortepiano" => Controls {
+            "fortepiano" | "walter-440" | "walter-430" => Controls {
+                bridge: Bridge::Fortepiano,
+                reference_pitch: if id == "walter-430" { 430.0 } else { STANDARD_A4_HZ },
                 lab: voiced(&[(LAB_FELT, 0.44), (LAB_HF, 0.19)]),
                 size: 1.5,
                 brightness: 0.45,
@@ -13261,6 +13435,7 @@ impl ConcertGrand {
         let defaults = Controls::default();
         let mut values = [0.5_f32; STATE_COUNT];
         values[PARAM_COUNT] = defaults.preamp;
+        values[REFERENCE_PITCH_SLOT] = defaults.reference_pitch;
         values[0] = defaults.brightness;
         values[1] = defaults.dynamics;
         values[2] = defaults.unison;
@@ -13361,7 +13536,20 @@ impl ConcertGrand {
         }
         let mut lab = [0.5f32; LAB_COUNT];
         lab.copy_from_slice(&values[6..6 + LAB_COUNT]);
+        let bridge = if carries_units {
+            let (low, high) = parameter_bounds(PARAM_REFERENCE_PITCH);
+            if !(low..=high).contains(&(values[REFERENCE_PITCH_SLOT] as f64)) {
+                return false;
+            }
+            let Some(bridge) = Bridge::from_word(values[PARAM_COUNT + 4].to_bits()) else {
+                return false;
+            };
+            bridge
+        } else {
+            Bridge::Legacy
+        };
         self.engine.controls = Controls {
+            bridge,
             knobs_dirty: true,
             brightness: values[0],
             dynamics: values[1],
@@ -13383,6 +13571,7 @@ impl ConcertGrand {
             size: values[6 + LAB_COUNT + 10],
             strike_point: values[6 + LAB_COUNT + 11],
             tension: values[6 + LAB_COUNT + 12],
+            reference_pitch: values[REFERENCE_PITCH_SLOT],
             lid: values[6 + LAB_COUNT + 13],
             damper: values[6 + LAB_COUNT + 14],
             clang_falloff: values[6 + LAB_COUNT + 15],
@@ -13408,6 +13597,7 @@ impl ConcertGrand {
         if !same_layout {
             self.engine.controls.preamp = Controls::default().preamp;
         }
+        self.scale_dirty = true;
         self.room_dirty = true;
         self.board_dirty = true;
         true
@@ -13834,6 +14024,8 @@ fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
 mod tests {
     fn contact_test_configuration() -> StrikeConfiguration {
         StrikeConfiguration {
+            #[cfg(feature = "walter-leather-contact")]
+            leather_contact: false,
             x0: 0.125,
             contact_width: 0.02,
             mass: 0.005,
@@ -14114,6 +14306,38 @@ mod tests {
             println!("{count:>15}   {median:16.1}   {marginal:11.1}",);
             previous = median;
         }
+    }
+
+    #[test]
+    fn walter_reference_pitch_retunes_the_same_wire_and_survives_restore() {
+        let mut piano = prepared();
+        assert!(piano.load_preset("fortepiano"));
+        render(&mut piano, 128, &[]);
+        let wire = piano.engine.walter_wire_diameter(0.1);
+        let length = piano.engine.string_length(0.1);
+        let b440 = piano.engine.inharmonicity_for(29);
+        assert_eq!(piano.get_parameter(PARAM_REFERENCE_PITCH), Some(440.0));
+        let mut old_state = [0; STATE_COUNT * 4];
+        piano.save_state(&mut old_state).unwrap();
+
+        assert!(piano.load_preset("walter-430"));
+        render(&mut piano, 128, &[]);
+        let ratio = 430.0_f32 / 440.0;
+        assert_eq!(piano.engine.fundamental[(69 - LOW_NOTE) as usize], 430.0);
+        assert_eq!(piano.engine.walter_wire_diameter(0.1), wire);
+        assert_eq!(piano.engine.string_length(0.1), length);
+        assert!((piano.engine.controls.tension_newtons() - 340.0 * ratio * ratio).abs() < 0.001);
+        assert!((piano.engine.inharmonicity_for(29) / b440 * ratio * ratio - 1.0).abs() < 0.0001);
+
+        assert!(piano.set_parameter(PARAM_REFERENCE_PITCH, 432.5));
+        let mut custom = [0; STATE_COUNT * 4];
+        piano.save_state(&mut custom).unwrap();
+        assert!(piano.load_state(&old_state[..REFERENCE_PITCH_SLOT * 4]));
+        assert_eq!(piano.engine.controls.bridge, Bridge::Fortepiano);
+        assert_eq!(piano.get_parameter(PARAM_REFERENCE_PITCH), Some(440.0));
+        assert!(piano.load_state(&custom));
+        render(&mut piano, 128, &[]);
+        assert_eq!(piano.engine.fundamental[(69 - LOW_NOTE) as usize], 432.5);
     }
 
     #[test]
@@ -14661,8 +14885,10 @@ mod tests {
         // itself falls at the table's rate from the first sample (muting
         // the board shows it), but the board's modes near 131 Hz take
         // some 200 ms to fill and hold the radiated level flat that long.
-        let slope = |note: u8| {
+        let slope = |note: u8, bridge: Bridge| {
             let mut piano = prepared();
+            piano.engine.controls.bridge = bridge;
+            piano.retune();
             render(&mut piano, 1, &[note_on(note, 90)]);
             let out = render(&mut piano, FS as usize, &[]);
             let mono: Vec<f32> = out
@@ -14678,8 +14904,14 @@ mod tests {
             };
             (window(0.3) - window(0.9)) / 0.6
         };
-        let c3 = slope(48);
-        let d_sharp3 = slope(51);
+        let c3 = slope(48, Bridge::Legacy);
+        let d_sharp3 = slope(51, Bridge::Legacy);
+        // Keep the reference check on the statistical board it was fitted to.
+        // The approved 275 has a different measured transfer at both notes.
+        let concert_c3 = slope(48, Bridge::Concert275);
+        let concert_ds3 = slope(51, Bridge::Concert275);
+        assert!((concert_c3 - 16.31).abs() < 0.5, "Concert 275 C3: {concert_c3} dB/s");
+        assert!((concert_ds3 - 12.40).abs() < 0.5, "Concert 275 D#3: {concert_ds3} dB/s");
         assert!(
             c3 > 18.0,
             "C3's fundamental falls {c3:.1} dB/s in its prompt stage"
@@ -15646,6 +15878,42 @@ mod tests {
         );
         let sounding = render(&mut piano, 4000, &[note_on(69, 100)]);
         assert!(sounding.iter().any(|sample| sample.abs() > 0.01));
+    }
+
+    #[test]
+    fn bridge_banks_follow_the_instrument_and_survive_session_restore() {
+        use Bridge::*;
+        let mut piano = Box::new(ConcertGrand::default());
+        assert!(piano.prepare(48_000.0, 128, 0, 2));
+        for (id, expected) in [
+            ("concert", Concert275), ("mellow", Concert275), ("bright", Concert275),
+            ("intimate", Concert275), ("concert-275", Concert275), ("concert-308", Concert308),
+            ("concert-280", Concert280), ("concert-274", Concert274), ("concert-227", Concert227),
+            ("salon-211", Salon211), ("parlour-185", Parlour185), ("baby-150", Baby150),
+            ("upright-52", Upright52), ("upright-studio", UprightStudio),
+            ("player-upright", UprightStudio), ("fortepiano", Fortepiano),
+        ] {
+            assert!(piano.load_preset(id));
+            render(&mut piano, 128, &[]);
+            assert_eq!(piano.active_bridge, expected, "{id}");
+            assert_eq!(piano.structural_count, expected.baked_modes(), "{id}");
+            assert!(piano.board_cold[piano.board_count-1].omega * 48000.0 /
+                    core::f32::consts::TAU > 4000.0, "{id} lost its upper bank");
+        }
+        assert!(piano.load_preset("salon-211"));
+        assert!(piano.set_parameter(PARAM_SIZE, 2.0));
+        let mut state = [0; STATE_COUNT*4];
+        piano.save_state(&mut state).unwrap();
+        assert!(piano.load_preset("concert-275"));
+        assert!(piano.load_state(&state));
+        assert!(piano.prepare(44_100.0, 128, 0, 2));
+        assert_eq!(piano.active_bridge, Salon211);
+        // 0.171.41 stored all of the same controls but no bridge identity.
+        assert!(piano.load_state(&state[..state.len()-8]));
+        render(&mut piano, 128, &[]);
+        assert_eq!(piano.active_bridge, Legacy);
+        assert_eq!(piano.structural_count, 0);
+        assert_eq!(piano.get_parameter(PARAM_SIZE), Some(2.0));
     }
 
     #[test]
@@ -16842,7 +17110,7 @@ mod tests {
             );
             found += 1;
         }
-        assert_eq!(found, 16, "the catalogue changed size");
+        assert_eq!(found, 17, "the catalogue changed size");
         let mut piano = Box::new(ConcertGrand::default());
         assert!(
             !piano.load_preset("no-such-instrument"),
@@ -16863,8 +17131,8 @@ mod tests {
             ("salon-211", 1.65),
             ("parlour-185", 1.45),
             ("baby-150", 1.09),
-            ("upright-52", 1.37),
-            ("upright-studio", 1.22),
+            ("upright-52", if cfg!(feature = "upright-bass-scale") { 1.280 } else { 1.38 }),
+            ("upright-studio", if cfg!(feature = "upright-bass-scale") { 1.157 } else { 1.22 }),
             ("player-upright", 1.33),
             ("fortepiano", 1.50),
         ];
@@ -17821,7 +18089,7 @@ mod tests {";
     #[test]
     fn every_parameter_accepts_its_own_range() {
         let mut piano = Box::new(ConcertGrand::default());
-        for index in (0..KNOB_PARAM_BASE).chain([PARAM_PREAMP]) {
+        for index in (0..KNOB_PARAM_BASE).chain([PARAM_PREAMP, PARAM_REFERENCE_PITCH]) {
             let (minimum, maximum) = parameter_bounds(index);
             for edge in [minimum, maximum, (minimum + maximum) / 2.0] {
                 assert!(
@@ -17902,7 +18170,7 @@ mod tests {";
             );
             checked += 1;
         }
-        assert_eq!(checked, PARAM_COUNT + 1, "every parameter must be declared");
+        assert_eq!(checked, PARAM_COUNT + 2, "every parameter must be declared");
     }
 
     #[test]
@@ -19620,10 +19888,10 @@ mod bench {
     /// Nothing about the instrument's sound should move by accident, and
     /// until now nothing stopped it -- these two tests printed their hash and
     /// asserted nothing, so they passed whatever the instrument did.
-    // Capture B, the shared bass shelf and continuous restrikes at rail closure.
-    const RENDER_FINGERPRINT: u64 = 0x7b15_e700_7220_41fc;
+    // The house instrument drives the two CFX-derived bridges on the fitted plate.
+    const RENDER_FINGERPRINT: u64 = 0x55e6_e991_4fef_4df3;
     /// As `RENDER_FINGERPRINT`, for the pedalled scenario.
-    const RENDER_FINGERPRINT_PEDALS: u64 = 0xbf2d_5af3_d74b_ab08;
+    const RENDER_FINGERPRINT_PEDALS: u64 = 0x9c32_040e_6b7d_c795;
 
     /// A fingerprint of rendered audio: what the instrument sounds like,
     /// as one number.

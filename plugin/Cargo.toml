@@ -25,15 +25,27 @@ wasmtime = { workspace = true, optional = true }
 rackforge-ump = { workspace = true, optional = true }
 
 [features]
-default = ["board-bass-transfer", "hammer-board-pulse", "board-modal-overlap"]
+default = ["board-bass-transfer", "hammer-board-pulse", "board-modal-overlap", "bridge-mobility-decay", "walter-trichord", "walter-leather-contact", "walter-plain-bass", "upright-bass-scale"]
 # Listening experiment: keep mechanical modal state for phase-aware restrikes.
 moving-string-contact = []
 # Listening experiment: change the prompt radiation of the octave mode.
 second-partial-prompt = []
+# Factory Walter & Sohn three-string courses from FF to f''''.
+walter-trichord = []
+# Factory Walter leather contact, listening variant B.
+walter-leather-contact = []
+# Factory Walter bass uses solid brass wire.
+walter-plain-bass = []
+# Factory upright bass scales use the published K-200 and K-600 A0 lengths.
+upright-bass-scale = []
+# Factory 274/275 string decay uses the local driving-point mobility of the bridge.
+bridge-mobility-decay = []
 # Voicing used by the Concert 09 render.
 board-bass-transfer = []
 hammer-board-pulse = []
 board-modal-overlap = []
+# Native listening bench. The additional audio path is compiled only in tests.
+soundboard-baker-lab = []
 lab = ["dep:cpal", "dep:midir", "dep:rackforge-ump"]
 wasm-tests = ["dep:rackforge-plugin-runtime"]
 host-tests = ["wasm-tests", "dep:rackforge-core", "dep:rackforge-plugin-api", "dep:wasmtime"]

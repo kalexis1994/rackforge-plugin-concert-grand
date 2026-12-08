@@ -4124,6 +4124,21 @@
       }
     },
     {
+      "index": 201,
+      "id": "reference_pitch",
+      "name": "Reference Pitch (A4)",
+      "page": "sound",
+      "order": 11,
+      "kind": {
+        "type": "float",
+        "minimum": 400.0,
+        "maximum": 466.0,
+        "step": 0.1,
+        "default": 440.0,
+        "unit": "Hz"
+      }
+    },
+    {
       "index": 200,
       "id": "preamp",
       "name": "Preamp",
