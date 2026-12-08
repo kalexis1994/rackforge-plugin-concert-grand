@@ -9,14 +9,24 @@
  ],
  "presets": [
   {
-   "id": "concert",
-   "name": "Concert Grand",
+   "id": "concert-275",
+   "name": "Concert 275",
    "bank": "factory",
    "category": "Piano",
    "order": 0,
    "tags": [
+    "instrument",
     "default"
    ],
+   "description": "2.75 m, bright and even across the compass"
+  },
+  {
+   "id": "concert",
+   "name": "Concert Grand",
+   "bank": "factory",
+   "category": "Piano",
+   "order": 1,
+   "tags": [],
    "description": "The instrument as voiced"
   },
   {
@@ -24,7 +34,7 @@
    "name": "Mellow Grand",
    "bank": "factory",
    "category": "Piano",
-   "order": 1,
+   "order": 2,
    "tags": [
     "soft"
    ],
@@ -35,7 +45,7 @@
    "name": "Bright Grand",
    "bank": "factory",
    "category": "Piano",
-   "order": 2,
+   "order": 3,
    "tags": [
     "hard"
    ],
@@ -46,7 +56,7 @@
    "name": "Intimate Grand",
    "bank": "factory",
    "category": "Piano",
-   "order": 3,
+   "order": 4,
    "tags": [
     "close"
    ],
@@ -57,7 +67,7 @@
    "name": "Concert 308",
    "bank": "factory",
    "category": "Piano",
-   "order": 4,
+   "order": 5,
    "tags": [
     "instrument"
    ],
@@ -68,22 +78,11 @@
    "name": "Concert 280",
    "bank": "factory",
    "category": "Piano",
-   "order": 5,
-   "tags": [
-    "instrument"
-   ],
-   "description": "2.80 m voiced warm, its bass the signature"
-  },
-  {
-   "id": "concert-275",
-   "name": "Concert 275",
-   "bank": "factory",
-   "category": "Piano",
    "order": 6,
    "tags": [
     "instrument"
    ],
-   "description": "2.75 m, bright and even across the compass"
+   "description": "2.80 m voiced warm, its bass the signature"
   },
   {
    "id": "concert-274",

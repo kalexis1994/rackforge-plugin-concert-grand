@@ -2,7 +2,7 @@
 
 ![Concert Grand piano with an open lid and a black lacquer finish](plugin/package/branding/banner.png)
 
-Concert Grand is a physically modeled acoustic piano for RackForge. It has 16 factory voicings, from concert and parlour grands to uprights and a Viennese fortepiano. You can shape the piano, move the virtual microphones, and save your own voicings from the PLAY panel.
+Concert Grand is a physically modeled acoustic piano for RackForge. It has 17 factory voicings, from concert and parlour grands to uprights and a Viennese fortepiano. You can shape the piano, move the virtual microphones, and save your own voicings from the PLAY panel.
 
 ## Get playing
 
@@ -12,7 +12,8 @@ To install or update the piano separately, download `RF-Concert-Grand.rfplugin` 
 
 1. Open **PLAY** and choose **RF - Concert Grand**.
 2. Play from a MIDI keyboard or RackForge's **Touch Controller**.
-3. Start with the **Concert Grand** voicing. Click the brass nameplate to search the voicings or use the arrows to step through them.
+3. A new instance starts on **Concert 275**. Click the brass nameplate to browse voicings or use the arrows to step through them.
+4. In RackForge Standard 0.1.43 or later, open **FX / Effects** to see **RF-Reverb** on **Sala cálida** (warm hall). PLAY adds it when the piano has no recorded chain. Bypass it to hear the piano and its microphones on their own. A saved chain keeps your settings. [Play in the browser](https://kalexis1994.github.io/rackforge/)
 
 ## How the piano responds
 
@@ -26,9 +27,19 @@ The piano generates each note as you play. A soft strike sounds rounder, while a
 
 ## Choose a voicing
 
-- **Concert Grand** is the starting sound. Try **Mellow Grand** for a softer attack, **Bright Grand** for more bite, or **Intimate Grand** for a close, narrow perspective.
-- **Concert 308**, **Salon 211**, and **Baby 150** give you different grand-piano scales. Play the same bass phrase on each to hear how the body and sustain change.
-- **Upright 114** is close and dry. **Player Upright** has a harder attack and the sound of a worn, slightly out-of-tune instrument. **Fortepiano** offers a lighter, period-piano character.
+| Family | Factory programs | What to listen for |
+| --- | --- | --- |
+| Concert grands | **Concert 275**, **Concert 274**, **Concert 280**, **Concert 308**, **Concert 227** | Compare 275 and 274 on a held chord. Their different bridges and soundboards affect how individual partials fade. The 308 has the longest scale, the 227 a shorter semi-concert scale. |
+| Alternative voicings | **Concert Grand**, **Mellow Grand**, **Bright Grand**, **Intimate Grand** | These share the 275 structure. Compare hammer attack, decay and microphone perspective on the same phrase. |
+| Smaller grands | **Salon 211**, **Parlour 185**, **Baby 150** | A descending bass line brings out the progressively shorter scales. |
+| Uprights | **Upright 132**, **Upright 114**, **Player Upright** | The taller upright gives its bass strings more length. The 114 has a close, dry perspective. Player Upright uses the 114 structure with harder hammers and wider unison tuning. |
+| Viennese fortepiano | **Walter 440**, **Walter 430** | Both use leather hammer contact, plain bass strings and three strings per note across the modeled six-octave historical compass. Their reference pitches are A4 = 440 and 430 Hz. |
+
+## Inside the model
+
+Small tuning differences within a unison produce beating as the note rings. String forces drive the bridge, and the soundboard modes and virtual microphone positions determine what reaches the stereo output. The piano generates this signal in real time.
+
+The factory programs use eleven precalculated structural banks. Bridge paths, ribs and plate geometry affect the spatial shapes of the lower soundboard modes. The engine blends these into its statistical upper-frequency model between 1.3 and 1.5 kHz. The 274 and 275 also use local bridge mobility to shape partial decay. The 274 draws on published Steinway D geometry and string supports. Several other banks use construction data and estimated internal dimensions. [Model and bank format](docs/bridge-banks.md) · [Geometry and sources](docs/geometry-banks.md)
 
 ## Shape and save your sound
 
@@ -37,6 +48,8 @@ The piano generates each note as you play. A soft strike sounds rounder, while a
 | **Sound** | Use **Brightness** to set the tone, **Dynamics** to shape the response to your touch, **Decay** to adjust the length of the ring, and **Level** to set the piano's output. |
 | **Room & Microphones** | Adjust **Mic Distance**, **Stereo Width**, and **Ambience Level** to move from a close perspective to a roomier sound. **Lid** changes how open the piano sounds. |
 | **Action & Noises** | Balance the sounds of the moving keys, note releases, and pedals with **Action Noise**, **Release Noise**, and **Pedal Noise**. |
+
+Use **Reference Pitch (A4)** in **Sound** to tune between 400 and 466 Hz in 0.1 Hz steps.
 
 Choose **+ Save current** in **Voicings**, give your sound a name, and confirm. It appears under **Saved** in the nameplate selector alongside the factory voicings.
 
