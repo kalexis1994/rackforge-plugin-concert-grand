@@ -13,7 +13,7 @@ To install or update the piano separately, download `RF-Concert-Grand.rfplugin` 
 1. Open **PLAY** and choose **RF - Concert Grand**.
 2. Play from a MIDI keyboard or RackForge's **Touch Controller**.
 3. A new instance starts on **Concert 275**. Click the brass nameplate to browse voicings or use the arrows to step through them.
-4. In RackForge Standard 0.1.43 or later, open **FX / Effects** to see **RF-Reverb** on **Sala cálida** (warm hall). PLAY adds it when the piano has no recorded chain. Bypass it to hear the piano and its microphones on their own. A saved chain keeps your settings. [Play in the browser](https://kalexis1994.github.io/rackforge/)
+4. In RackForge Standard 0.1.43 or later, open **FX / Effects** to see **RF-Reverb** on **Warm Hall** (RF-Reverb 0.2.0 or later). PLAY adds it when the piano has no recorded chain. Bypass it to hear the piano and its microphones on their own. A saved chain keeps your settings. [Play in the browser](https://kalexis1994.github.io/rackforge/)
 
 ## How the piano responds
 
