@@ -1,6 +1,18 @@
 {
   "schema_version": 2,
   "plugin_id": "org.rackforge.concert-grand",
+  "actions": [
+    { "id": "tone-warm", "label": "Warm", "parameter": "brightness", "value": 0.30, "color": "amber" },
+    { "id": "tone-natural", "label": "Natural", "parameter": "brightness", "value": 0.44, "color": "amber" },
+    { "id": "tone-bright", "label": "Bright", "parameter": "brightness", "value": 0.60, "color": "amber" },
+    { "id": "tone-brilliant", "label": "Brilliant", "parameter": "brightness", "value": 0.75, "color": "amber" },
+    { "id": "lid-low", "label": "Lid low", "parameter": "lid", "value": 2.865, "color": "cyan" },
+    { "id": "lid-short", "label": "Short stick", "parameter": "lid", "value": 12.0, "color": "cyan" },
+    { "id": "lid-half", "label": "Half lid", "parameter": "lid", "value": 24.35, "color": "cyan" },
+    { "id": "lid-full", "label": "Full lid", "parameter": "lid", "value": 45.83, "color": "cyan" },
+    { "id": "grand-action", "label": "Grand", "parameter": "action", "choice": 0, "color": "violet" },
+    { "id": "upright-action", "label": "Upright", "parameter": "action", "choice": 1, "color": "violet" }
+  ],
   "home": {
     "layout": "dashboard",
     "components": [
