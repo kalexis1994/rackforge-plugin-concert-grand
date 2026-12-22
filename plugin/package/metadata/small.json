@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "plugin_id": "org.rackforge.concert-grand",
+  "pages": [
+    {
+      "page": "sound",
+      "title": "Sound",
+      "layout": "portrait",
+      "accent": "gold",
+      "controls": [
+        {
+          "parameter": "level",
+          "label": "Level",
+          "widget": "fader"
+        },
+        {
+          "parameter": "brightness",
+          "label": "Brightness",
+          "widget": "knob",
+          "format": "percent"
+        },
+        {
+          "parameter": "dynamics",
+          "label": "Dynamics",
+          "widget": "knob",
+          "format": "percent"
+        },
+        {
+          "parameter": "size",
+          "label": "Length",
+          "widget": "knob",
+          "decimals": 2
+        },
+        {
+          "parameter": "decay",
+          "label": "Decay",
+          "widget": "knob",
+          "format": "percent"
+        },
+        {
+          "parameter": "unison",
+          "label": "Unison",
+          "widget": "knob",
+          "format": "percent"
+        },
+        {
+          "parameter": "strike_point",
+          "label": "Strike",
+          "widget": "knob",
+          "decimals": 3
+        },
+        {
+          "parameter": "tension",
+          "label": "Tension",
+          "widget": "knob",
+          "decimals": 1
+        },
+        {
+          "parameter": "damper",
+          "label": "Damper",
+          "widget": "knob",
+          "decimals": 2
+        },
+        {
+          "parameter": "action",
+          "label": "Action"
+        },
+        {
+          "parameter": "last_damper",
+          "label": "Last damper"
+        },
+        {
+          "parameter": "reference_pitch",
+          "label": "Tuning",
+          "widget": "knob"
+        }
+      ]
+    },
+    {
+      "page": "room",
+      "title": "Room",
+      "layout": "portrait",
+      "accent": "gold",
+      "illustration": "<svg viewBox=\"0 0 32 32\"><path fill-rule=\"evenodd\" d=\"M10 8 A6 6 0 0 1 22 8 V15 A6 6 0 0 1 10 15 V14 H14 V12 H10 V10 H14 V8 Z M18 8 H22 V10 H18 Z M18 12 H22 V14 H18 Z M5 13 H8 V15 A8 8 0 0 0 24 15 V13 H27 V15 Q27 24 17.5 26 V28 H23 V31 H9 V28 H14.5 V26 Q5 24 5 15Z\"/></svg>",
+      "controls": [
+        {
+          "parameter": "lab_air",
+          "label": "Ambience",
+          "widget": "knob",
+          "format": "percent"
+        },
+        {
+          "parameter": "mic_distance",
+          "label": "Mic dist.",
+          "widget": "knob"
+        },
+        {
+          "parameter": "width",
+          "label": "Width",
+          "widget": "knob",
+          "format": "percent"
+        },
+        {
+          "parameter": "lid",
+          "label": "Lid angle",
+          "widget": "knob",
+          "frames": [
+            "<svg viewBox=\"0 0 30 30\"><path d=\"M4 16H6V18H29V20Q29 23 25 23H1V20H5V19H1V18H4Z\"/><path d=\"M3 23H6L5.3 30H3Z M23 23H26V30H23.7Z M11 23H13V26H15V23H17V28H11Z M10 28H18V29H10Z\"/><path d=\"M20.1 15.5L21.9 15.5L22.9 18.5L21.1 18.5Z\"/><path d=\"M4.65 15.04L26.12 13.92L26.22 15.86L4.75 16.99Z\"/></svg>",
+            "<svg viewBox=\"0 0 30 30\"><path d=\"M4 16H6V18H29V20Q29 23 25 23H1V20H5V19H1V18H4Z\"/><path d=\"M3 23H6L5.3 30H3Z M23 23H26V30H23.7Z M11 23H13V26H15V23H17V28H11Z M10 28H18V29H10Z\"/><path d=\"M19.73 12.57L21.53 12.57L22.9 18.5L21.1 18.5Z\"/><path d=\"M4.48 15.12L25.38 10.07L25.83 11.96L4.94 17.02Z\"/></svg>",
+            "<svg viewBox=\"0 0 30 30\"><path d=\"M4 16H6V18H29V20Q29 23 25 23H1V20H5V19H1V18H4Z\"/><path d=\"M3 23H6L5.3 30H3Z M23 23H26V30H23.7Z M11 23H13V26H15V23H17V28H11Z M10 28H18V29H10Z\"/><path d=\"M18.82 9.71L20.62 9.71L22.9 18.5L21.1 18.5Z\"/><path d=\"M4.32 15.24L23.91 6.37L24.72 8.15L5.13 17.01Z\"/></svg>",
+            "<svg viewBox=\"0 0 30 30\"><path d=\"M4 16H6V18H29V20Q29 23 25 23H1V20H5V19H1V18H4Z\"/><path d=\"M3 23H6L5.3 30H3Z M23 23H26V30H23.7Z M11 23H13V26H15V23H17V28H11Z M10 28H18V29H10Z\"/><path d=\"M17.39 7.08L19.19 7.08L22.9 18.5L21.1 18.5Z\"/><path d=\"M4.19 15.37L21.78 3.01L22.91 4.61L5.32 16.97Z\"/></svg>",
+            "<svg viewBox=\"0 0 30 30\"><path d=\"M4 16H6V18H29V20Q29 23 25 23H1V20H5V19H1V18H4Z\"/><path d=\"M3 23H6L5.3 30H3Z M23 23H26V30H23.7Z M11 23H13V26H15V23H17V28H11Z M10 28H18V29H10Z\"/><path d=\"M15.5 4.77L17.3 4.77L22.9 18.5L21.1 18.5Z\"/><path d=\"M4.09 15.54L19.08 0.12L20.48 1.48L5.49 16.89Z\"/></svg>"
+          ]
+        },
+        {
+          "parameter": "room_size",
+          "label": "Room size",
+          "widget": "knob"
+        },
+        {
+          "parameter": "room_hardness",
+          "label": "Hardness",
+          "widget": "knob",
+          "format": "percent"
+        },
+        {
+          "parameter": "mic_pattern",
+          "label": "Pattern",
+          "widget": "knob",
+          "format": "percent"
+        },
+        {
+          "parameter": "preamp",
+          "label": "Preamp",
+          "widget": "fader"
+        }
+      ]
+    },
+    {
+      "page": "noises",
+      "title": "Action",
+      "layout": "portrait",
+      "accent": "gold",
+      "illustration": "<svg viewBox=\"0 0 32 32\"><path fill-rule=\"evenodd\" d=\"M1 2H31V4H1Z M5 7 Q6 5 11 6 L15 9 Q17 11 15 15 L12 18 L27 26 A3 3 0 1 1 25 30 L8 20 Q5 20 4 17 Q1 12 5 7Z M7 9 Q4 13 7 16 L9 17 L13 12 Z M21 9 H24 V14 L28 10 L30 12 L24 18 H21 Z\"/></svg>",
+      "controls": [
+        {
+          "parameter": "action_noise",
+          "label": "Action",
+          "widget": "fader",
+          "decimals": 1
+        },
+        {
+          "parameter": "release_noise",
+          "label": "Release",
+          "widget": "fader",
+          "decimals": 1
+        },
+        {
+          "parameter": "pedal_noise",
+          "label": "Pedal",
+          "widget": "fader",
+          "decimals": 1
+        },
+        {
+          "parameter": "lab_thump",
+          "label": "Thud",
+          "widget": "knob",
+          "format": "percent"
+        },
+        {
+          "parameter": "lab_chiff",
+          "label": "Click",
+          "widget": "knob",
+          "format": "percent"
+        }
+      ]
+    }
+  ]
+}
