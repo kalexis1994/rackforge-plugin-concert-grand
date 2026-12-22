@@ -1,6 +1,103 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "plugin_id": "org.rackforge.concert-grand",
+  "home": {
+    "layout": "dashboard",
+    "components": [
+      { "type": "program" },
+      { "type": "indicator", "parameter": "brightness", "label": "Tone" },
+      { "type": "indicator", "parameter": "lid", "label": "Lid" }
+    ]
+  },
+  "menu": {
+    "layout": "carousel",
+    "items": [
+      { "target": "programs" },
+      { "target": "presets" },
+      { "target": "page:sound", "parameter": "brightness", "illustration": "@concert" },
+      { "target": "page:room" },
+      { "target": "page:noises" },
+      { "target": "controls" }
+    ]
+  },
+  "programs": {
+    "layout": "vertical",
+    "items": [
+      { "program": "concert-275", "illustration": "@concert" },
+      { "program": "concert", "illustration": "@concert" },
+      { "program": "concert-308", "illustration": "@concert" },
+      { "program": "concert-280", "illustration": "@concert" },
+      { "program": "concert-274", "illustration": "@concert" },
+      { "program": "concert-227", "illustration": "@concert" },
+      { "program": "bright", "illustration": "@bright" },
+      { "program": "mellow", "illustration": "@mellow" },
+      { "program": "intimate", "illustration": "@salon" },
+      { "program": "salon-211", "illustration": "@salon" },
+      { "program": "parlour-185", "illustration": "@salon" },
+      { "program": "baby-150", "illustration": "@baby" },
+      { "program": "upright-52", "illustration": "@upright" },
+      { "program": "upright-studio", "illustration": "@studio" },
+      { "program": "player-upright", "illustration": "@player" },
+      { "program": "fortepiano", "illustration": "@walter" },
+      { "program": "walter-430", "illustration": "@walter" }
+    ]
+  },
+  "symbols": [
+    {
+      "id": "concert",
+      "small": "<svg viewBox=\"0 0 20 20\"><path fill-rule=\"evenodd\" d=\"M3 10L17 1l1 1.6L4 12Z\"/><path fill-rule=\"evenodd\" d=\"M3 10H19V12Q19 14 16 14H1V12H3Z\"/><path fill-rule=\"evenodd\" d=\"M2 14H4V19H2Z M15 14h2v5h-2Z M7 14H9V17H7Z\"/><path fill-rule=\"evenodd\" d=\"M14 3l2 -1L17 11H15Z\"/></svg>",
+      "medium": "<svg viewBox=\"0 0 36 36\"><path fill-rule=\"evenodd\" d=\"M5 17L32 2l1 2L6 19Z\"/><path fill-rule=\"evenodd\" d=\"M25 6l2 -1L31 18h-2Z\"/><path fill-rule=\"evenodd\" d=\"M5 17H35V20q0 5 -6 5H1V22H6V20H1V18H5Z\"/><path fill-rule=\"evenodd\" d=\"M4 25H8L7 34H4Z M28 25h4v9h-3Z M11 25H13V29H15V25H17V31H11Z M10 31H18V33H10Z\"/></svg>",
+      "large": "<svg viewBox=\"0 0 64 64\"><path fill-rule=\"evenodd\" d=\"M9 30L59 4l2 3L11 33Z\"/><path fill-rule=\"evenodd\" d=\"M46 12l3 -1L56 32h-3Z\"/><path fill-rule=\"evenodd\" d=\"M10 31H61V34H10Z M10 36H61Q61 44 50 44H1V40H11Z M1 35H11V38H1Z\"/><path fill-rule=\"evenodd\" d=\"M6 44H15L13 48L12 57H9L8 48Z M7 58H14V61H7Z M48 44h9l-2 4v9h-3l-2 -9Z M50 58h7v3h-7Z M21 44H24V52H29V44H32V54H21Z M19 54H34V57H19Z M22 57H24V60H22Z M26 57H28V60H26Z M30 57H32V60H30Z\"/></svg>"
+    },
+    {
+      "id": "bright",
+      "small": "<svg viewBox=\"0 0 20 20\"><path fill-rule=\"evenodd\" d=\"M3 10L17 1l1 1.6L4 12Z\"/><path fill-rule=\"evenodd\" d=\"M3 10H19V12Q19 14 16 14H1V12H3Z\"/><path fill-rule=\"evenodd\" d=\"M2 14H4V19H2Z M15 14h2v5h-2Z M7 14H9V17H7Z\"/><path fill-rule=\"evenodd\" d=\"M14 3l2 -1L17 11H15Z\"/><path d=\"M5 0L6 2L8 3L6 4L5 6L4 4L2 3L4 2Z\"/></svg>",
+      "medium": "<svg viewBox=\"0 0 36 36\"><path fill-rule=\"evenodd\" d=\"M5 17L32 2l1 2L6 19Z\"/><path fill-rule=\"evenodd\" d=\"M25 6l2 -1L31 18h-2Z\"/><path fill-rule=\"evenodd\" d=\"M5 17H35V20q0 5 -6 5H1V22H6V20H1V18H5Z\"/><path fill-rule=\"evenodd\" d=\"M4 25H8L7 34H4Z M28 25h4v9h-3Z M11 25H13V29H15V25H17V31H11Z M10 31H18V33H10Z\"/><path d=\"M7 1L9 5L13 6L9 8L7 12L5 8L1 6L5 5Z\"/></svg>",
+      "large": "<svg viewBox=\"0 0 64 64\"><path fill-rule=\"evenodd\" d=\"M9 30L59 4l2 3L11 33Z\"/><path fill-rule=\"evenodd\" d=\"M46 12l3 -1L56 32h-3Z\"/><path fill-rule=\"evenodd\" d=\"M10 31H61V34H10Z M10 36H61Q61 44 50 44H1V40H11Z M1 35H11V38H1Z\"/><path fill-rule=\"evenodd\" d=\"M6 44H15L13 48L12 57H9L8 48Z M7 58H14V61H7Z M48 44h9l-2 4v9h-3l-2 -9Z M50 58h7v3h-7Z M21 44H24V52H29V44H32V54H21Z M19 54H34V57H19Z M22 57H24V60H22Z M26 57H28V60H26Z M30 57H32V60H30Z\"/><path d=\"M12 1Q13 10 22 11Q13 12 12 21Q11 12 2 11Q11 10 12 1Z M24 1L25 4L28 5L25 6L24 9L23 6L20 5L23 4Z\"/></svg>"
+    },
+    {
+      "id": "mellow",
+      "small": "<svg viewBox=\"0 0 20 20\"><path fill-rule=\"evenodd\" d=\"M3 10L17 1l1 1.6L4 12Z\"/><path fill-rule=\"evenodd\" d=\"M3 10H19V12Q19 14 16 14H1V12H3Z\"/><path fill-rule=\"evenodd\" d=\"M2 14H4V19H2Z M15 14h2v5h-2Z M7 14H9V17H7Z\"/><path fill-rule=\"evenodd\" d=\"M14 3l2 -1L17 11H15Z\"/><path d=\"M5 1Q2 5 7 5C2 10 -1 1 5 1Z\"/></svg>",
+      "medium": "<svg viewBox=\"0 0 36 36\"><path fill-rule=\"evenodd\" d=\"M5 17L32 2l1 2L6 19Z\"/><path fill-rule=\"evenodd\" d=\"M25 6l2 -1L31 18h-2Z\"/><path fill-rule=\"evenodd\" d=\"M5 17H35V20q0 5 -6 5H1V22H6V20H1V18H5Z\"/><path fill-rule=\"evenodd\" d=\"M4 25H8L7 34H4Z M28 25h4v9h-3Z M11 25H13V29H15V25H17V31H11Z M10 31H18V33H10Z\"/><path d=\"M8 1C4 5 7 10 13 8C6 18 -4 3 8 1Z\"/></svg>",
+      "large": "<svg viewBox=\"0 0 64 64\"><path fill-rule=\"evenodd\" d=\"M9 30L59 4l2 3L11 33Z\"/><path fill-rule=\"evenodd\" d=\"M46 12l3 -1L56 32h-3Z\"/><path fill-rule=\"evenodd\" d=\"M10 31H61V34H10Z M10 36H61Q61 44 50 44H1V40H11Z M1 35H11V38H1Z\"/><path fill-rule=\"evenodd\" d=\"M6 44H15L13 48L12 57H9L8 48Z M7 58H14V61H7Z M48 44h9l-2 4v9h-3l-2 -9Z M50 58h7v3h-7Z M21 44H24V52H29V44H32V54H21Z M19 54H34V57H19Z M22 57H24V60H22Z M26 57H28V60H26Z M30 57H32V60H30Z\"/><path d=\"M14 2C8 10 14 17 22 14C19 22 7 23 5 15C3 8 7 3 14 2Z M23 2L24 5L27 6L24 7L23 10L22 7L19 6L22 5Z\"/></svg>"
+    },
+    {
+      "id": "salon",
+      "small": "<svg viewBox=\"0 0 20 20\"><path fill-rule=\"evenodd\" d=\"M1 9L13 1L17 3L6 10Z M1 10H18V12H1Z M13 5H15L17 10H15Z\"/><path fill-rule=\"evenodd\" d=\"M1 12h12v3h-12Z M2 12v2h1V12Z M4 12v2h1V12Z M7 12v2h1V12Z M9 12v2h1V12Z M11 12v2h1V12Z\"/><path fill-rule=\"evenodd\" d=\"M2 15H4V19H2Z M11 15H13V19H11Z M13 12H18V17H16V14H13Z\"/></svg>",
+      "medium": "<svg viewBox=\"0 0 36 36\"><path fill-rule=\"evenodd\" d=\"M1 16L23 2Q28 2 33 6L11 17H1Z\"/><path fill-rule=\"evenodd\" d=\"M25 9L27 8L31 18H29Z M1 18H35Q35 23 30 24V31H27V24L23 26V21H1Z\"/><path fill-rule=\"evenodd\" d=\"M1 22h22v5h-22Z M3 22v3h2V22Z M6 22v3h2V22Z M13 22v3h2V22Z M16 22v3h2V22Z M19 22v3h2V22Z\"/><path fill-rule=\"evenodd\" d=\"M2 27H5V34H2Z M20 27H23V34H20Z M10 27H12V30H15V32H10Z\"/></svg>",
+      "large": "<svg viewBox=\"0 0 64 64\"><path fill-rule=\"evenodd\" d=\"M2 29L41 3Q53 3 60 11L21 29Z\"/><path fill-rule=\"evenodd\" d=\"M44 17L47 15L55 31H52Z M2 31H62Q62 39 54 42V55H51L50 42L40 46V38H2Z\"/><path fill-rule=\"evenodd\" d=\"M8 31V26H24V31Z M10 30H22V28H10Z\"/><path fill-rule=\"evenodd\" d=\"M2 38h38v10h-38Z M5 38v6h2V38Z M8 38v6h2V38Z M16 38v6h2V38Z M20 38v6h2V38Z M24 38v6h2V38Z M31 38v6h2V38Z M35 38v6h2V38Z\"/><path fill-rule=\"evenodd\" d=\"M4 48H10L8 60H5Z M33 48H39L38 60H35Z M16 48H19V54H22V48H25V57H16Z M15 57H27V59H15Z\"/></svg>"
+    },
+    {
+      "id": "baby",
+      "small": "<svg viewBox=\"0 0 20 20\"><path fill-rule=\"evenodd\" d=\"M2 11V6C2 0 10 0 12 4C14 8 18 5 18 11Z M2 12H18V18H2Z M4 12V15H5V12Z M6 12V15H7V12Z M10 12V15H11V12Z M12 12V15H13V12Z M14 12V15H15V12Z\"/></svg>",
+      "medium": "<svg viewBox=\"0 0 36 36\"><path fill-rule=\"evenodd\" d=\"M3 21V11C3 0 16 -1 20 7C24 16 33 8 33 21Z M7 16H9V18H7Z M11 12H13V18H11Z M15 8H17V18H15Z M19 14H21V18H19Z M23 16H25V18H23Z\"/><path fill-rule=\"evenodd\" d=\"M3 23h30v10h-30Z M6 23v6h2V23Z M9 23v6h2V23Z M17 23v6h2V23Z M21 23v6h2V23Z M24 23v6h2V23Z\"/></svg>",
+      "large": "<svg viewBox=\"0 0 64 64\"><path fill-rule=\"evenodd\" d=\"M5 38V19C5 -2 28 -3 36 12C43 26 59 14 59 38Z M9 34V19C9 3 28 3 32 14C38 27 53 21 55 34Z\"/><path fill-rule=\"evenodd\" d=\"M12 30V17Q13 11 16 11V30Z M19 30V10Q21 9 23 10V30Z M26 30V11L30 16V30Z M33 30V20L37 23V30Z M40 30V24L44 25V30Z M47 30V26L51 28V30Z\"/><path fill-rule=\"evenodd\" d=\"M5 41h54v18h-54Z M8 41v11h2V41Z M12 41v11h2V41Z M19 41v11h2V41Z M23 41v11h2V41Z M27 41v11h2V41Z M35 41v11h2V41Z M39 41v11h2V41Z M46 41v11h2V41Z M50 41v11h2V41Z M54 41v11h2V41Z\"/></svg>"
+    },
+    {
+      "id": "upright",
+      "small": "<svg viewBox=\"0 0 20 20\"><path fill-rule=\"evenodd\" d=\"M1 2H19V9H1Z\"/><path fill-rule=\"evenodd\" d=\"M7 7H13V8H7Z\"/><path fill-rule=\"evenodd\" d=\"M1 10h18v4h-18Z M3 10v2h1V10Z M5 10v2h1V10Z M9 10v2h1V10Z M12 10v2h1V10Z M14 10v2h1V10Z\"/><path fill-rule=\"evenodd\" d=\"M2 14H4V19H2Z M16 14H18V19H16Z M7 17H13V19H7Z\"/></svg>",
+      "medium": "<svg viewBox=\"0 0 36 36\"><path fill-rule=\"evenodd\" d=\"M2 4H34v2H2Z M3 6H33V18H3Z M5 8H31V16H5Z\"/><path fill-rule=\"evenodd\" d=\"M12 13H24V15H12Z M9 8H11V16H9Z M25 8H27V16H25Z\"/><path fill-rule=\"evenodd\" d=\"M2 19h32v6h-32Z M5 19v4h2V19Z M9 19v4h2V19Z M17 19v4h2V19Z M21 19v4h2V19Z M25 19v4h2V19Z\"/><path fill-rule=\"evenodd\" d=\"M3 25H7L6 32H8V34H2V32H3Z M29 25H33V32H34V34H28V32H30Z M6 30H30V32H6Z M13 32H15V34H13Z M17 32H19V34H17Z M21 32H23V34H21Z\"/></svg>",
+      "large": "<svg viewBox=\"0 0 64 64\"><path fill-rule=\"evenodd\" d=\"M3 6H61v3H3Z M5 9H59V32H5Z M8 12H18V29H8Z M46 12H56V29H46Z M21 12H43V29H21Z\"/><path fill-rule=\"evenodd\" d=\"M24 25H40V28H24Z\"/><path fill-rule=\"evenodd\" d=\"M3 34h58v10h-58Z M6 34v6h2V34Z M10 34v6h2V34Z M18 34v6h2V34Z M22 34v6h2V34Z M27 34v6h2V34Z M35 34v6h2V34Z M39 34v6h2V34Z M47 34v6h2V34Z M51 34v6h2V34Z M56 34v6h2V34Z\"/><path fill-rule=\"evenodd\" d=\"M6 44H12L10 49V57H14V60H4V57H6Z M52 44H58V57H60V60H50V57H54V49Z M10 53H54V56H10Z M25 56H28V60H25Z M31 56H34V60H31Z M37 56H40V60H37Z\"/></svg>"
+    },
+    {
+      "id": "studio",
+      "small": "<svg viewBox=\"0 0 20 20\"><path fill-rule=\"evenodd\" d=\"M1 5H19V9H1Z\"/><path fill-rule=\"evenodd\" d=\"M7 7H13V8H7Z\"/><path fill-rule=\"evenodd\" d=\"M1 10h18v4h-18Z M3 10v2h1V10Z M5 10v2h1V10Z M9 10v2h1V10Z M12 10v2h1V10Z M14 10v2h1V10Z\"/><path fill-rule=\"evenodd\" d=\"M2 14H4V19H2Z M16 14H18V19H16Z M7 17H13V19H7Z\"/></svg>",
+      "medium": "<svg viewBox=\"0 0 36 36\"><path fill-rule=\"evenodd\" d=\"M2 10H34v2H2Z M3 12H33V18H3Z M5 14H31V16H5Z\"/><path fill-rule=\"evenodd\" d=\"M12 14H24V16H12Z\"/><path fill-rule=\"evenodd\" d=\"M2 19h32v6h-32Z M5 19v4h2V19Z M9 19v4h2V19Z M17 19v4h2V19Z M21 19v4h2V19Z M25 19v4h2V19Z\"/><path fill-rule=\"evenodd\" d=\"M3 25H7L6 32H8V34H2V32H3Z M29 25H33V32H34V34H28V32H30Z M6 30H30V32H6Z M13 32H15V34H13Z M17 32H19V34H17Z M21 32H23V34H21Z\"/></svg>",
+      "large": "<svg viewBox=\"0 0 64 64\"><path fill-rule=\"evenodd\" d=\"M3 15H61v3H3Z M5 18H59V32H5Z M8 21H18V29H8Z M46 21H56V29H46Z M21 21H43V29H21Z\"/><path fill-rule=\"evenodd\" d=\"M24 25H40V28H24Z\"/><path fill-rule=\"evenodd\" d=\"M3 34h58v10h-58Z M6 34v6h2V34Z M10 34v6h2V34Z M18 34v6h2V34Z M22 34v6h2V34Z M27 34v6h2V34Z M35 34v6h2V34Z M39 34v6h2V34Z M47 34v6h2V34Z M51 34v6h2V34Z M56 34v6h2V34Z\"/><path fill-rule=\"evenodd\" d=\"M6 44H12L10 49V57H14V60H4V57H6Z M52 44H58V57H60V60H50V57H54V49Z M10 53H54V56H10Z M25 56H28V60H25Z M31 56H34V60H31Z M37 56H40V60H37Z\"/></svg>"
+    },
+    {
+      "id": "player",
+      "small": "<svg viewBox=\"0 0 20 20\"><path fill-rule=\"evenodd\" d=\"M1 2H19V9H1Z M5 3H15V8H5Z\"/><path fill-rule=\"evenodd\" d=\"M6 4H14V5H6Z M6 6H14V7H6Z\"/><path fill-rule=\"evenodd\" d=\"M1 10h18v4h-18Z M3 10v2h1V10Z M5 10v2h1V10Z M9 10v2h1V10Z M12 10v2h1V10Z M14 10v2h1V10Z\"/><path fill-rule=\"evenodd\" d=\"M2 14H4V19H2Z M16 14H18V19H16Z M6 16H9V19H6Z M11 16H14V19H11Z\"/></svg>",
+      "medium": "<svg viewBox=\"0 0 36 36\"><path fill-rule=\"evenodd\" d=\"M2 2H34v2H2Z M3 4H33V18H3Z M9 6H27V17H9Z\"/><path fill-rule=\"evenodd\" d=\"M11 7H25V9H11Z M11 14H25V16H11Z M14 10H16V12H14Z M19 11H21V13H19Z\"/><path fill-rule=\"evenodd\" d=\"M2 19h32v6h-32Z M5 19v4h2V19Z M9 19v4h2V19Z M17 19v4h2V19Z M21 19v4h2V19Z M25 19v4h2V19Z\"/><path fill-rule=\"evenodd\" d=\"M3 25H7L6 32H8V34H2V32H3Z M29 25H33V32H34V34H28V32H30Z M10 28H16V34H9Z M20 28H26L27 34H20Z\"/></svg>",
+      "large": "<svg viewBox=\"0 0 64 64\"><path fill-rule=\"evenodd\" d=\"M3 3H61v3H3Z M5 6H59V32H5Z M8 9H18V29H8Z M46 9H56V29H46Z M21 9H43V29H21Z\"/><path fill-rule=\"evenodd\" d=\"M23 13H41V16H23Z M23 25H41V28H23Z M24 16H26V25H24Z M38 16H40V25H38Z M29 17H31V20H29Z M34 20H36V24H34Z M29 22H31V24H29Z\"/><path fill-rule=\"evenodd\" d=\"M3 34h58v10h-58Z M6 34v6h2V34Z M10 34v6h2V34Z M18 34v6h2V34Z M22 34v6h2V34Z M27 34v6h2V34Z M35 34v6h2V34Z M39 34v6h2V34Z M47 34v6h2V34Z M51 34v6h2V34Z M56 34v6h2V34Z\"/><path fill-rule=\"evenodd\" d=\"M6 44H12L10 49V57H14V60H4V57H6Z M52 44H58V57H60V60H50V57H54V49Z M19 49H29V60H16Z M35 49H45L48 60H35Z M21 52H26V54H21Z M38 52H43V54H38Z\"/></svg>"
+    },
+    {
+      "id": "walter",
+      "small": "<svg viewBox=\"0 0 20 20\"><path fill-rule=\"evenodd\" d=\"M1 10L17 4L18 6L7 10H19V13H1Z\"/><path fill-rule=\"evenodd\" d=\"M3 13H5L4 19H3Z M15 13H17V19H16Z M12 7H14L16 11H14Z\"/></svg>",
+      "medium": "<svg viewBox=\"0 0 36 36\"><path fill-rule=\"evenodd\" d=\"M1 16L32 6L33 8L2 18Z\"/><path fill-rule=\"evenodd\" d=\"M23 11L25 10L29 19H27Z M5 18H35V22H1V20H5Z\"/><path fill-rule=\"evenodd\" d=\"M3 22H7L5 34H3Z M28 22H32V34H30Z M12 22H14V27H10V25H12Z M20 22H22V27H18V25H20Z\"/></svg>",
+      "large": "<svg viewBox=\"0 0 64 64\"><path fill-rule=\"evenodd\" d=\"M3 31L58 10L59 13L4 34Z\"/><path fill-rule=\"evenodd\" d=\"M43 17L46 16L52 34H49Z M10 31H62V35H1V33H10Z M1 37H61V40H1Z\"/><path fill-rule=\"evenodd\" d=\"M6 40H15V44H13V46H15V49H12V59H9V49H6V46H8V44H6Z M49 40H58V44H56V46H58V49H55V59H52V49H49V46H51V44H49Z M22 40H24V46H22Z M32 40H34V46H32Z M20 46H26V48H20Z M30 46H36V48H30Z\"/></svg>"
+    }
+  ],
   "pages": [
     {
       "page": "sound",
