@@ -1397,7 +1397,7 @@ dependencies = [
 
 [[package]]
 name = "rackforge-concert-grand"
-version = "0.171.43"
+version = "0.171.44"
 dependencies = [
  "cpal",
  "midir",
