@@ -14,11 +14,65 @@
     { "id": "upright-action", "label": "Upright", "parameter": "action", "choice": 1, "color": "violet" }
   ],
   "home": {
-    "layout": "dashboard",
-    "components": [
-      { "type": "program" },
-      { "type": "indicator", "parameter": "brightness", "label": "Tone" },
-      { "type": "indicator", "parameter": "lid", "label": "Lid" }
+    "layout": "instrument",
+    "sections": [
+      {"title": "Grand", "diagram": "grand_piano",
+        "controls": [
+          {"parameter": "lid", "label": "Lid"},
+          {"parameter": "brightness", "label": "Tone"},
+          {"parameter": "level", "label": "Level"}
+        ]
+      },
+      {"title": "Action", "diagram": "piano_action",
+        "controls": [
+          {"parameter": "action", "label": "Type"},
+          {"parameter": "dynamics", "label": "Touch"},
+          {"parameter": "strike_point", "label": "Strike"}
+        ]
+      },
+      {"title": "Strings", "diagram": "piano_strings",
+        "controls": [
+          {"parameter": "size", "label": "Length"},
+          {"parameter": "tension", "label": "Force"},
+          {"parameter": "unison", "label": "Unison"},
+          {"parameter": "reference_pitch", "label": "A4", "optional": true}
+        ]
+      },
+      {"title": "Dampers", "diagram": "dampers", "short_title": "Damp",
+        "controls": [
+          {"parameter": "decay", "label": "Decay"},
+          {"parameter": "damper", "label": "Damper"},
+          {"parameter": "last_damper", "label": "Last"}
+        ]
+      },
+      {"title": "Mics", "diagram": "microphones",
+        "controls": [
+          {"parameter": "mic_distance", "label": "Dist"},
+          {"parameter": "width", "label": "Width"},
+          {"parameter": "mic_pattern", "label": "Pattern"},
+          {"parameter": "preamp", "label": "Gain"}
+        ]
+      },
+      {"title": "Hall", "diagram": "acoustic_room",
+        "controls": [
+          {"parameter": "room_size", "label": "Size"},
+          {"parameter": "room_hardness", "label": "Walls"},
+          {"parameter": "lab_air", "label": "Air"}
+        ]
+      },
+      {"title": "Attack", "diagram": "key_attack",
+        "controls": [
+          {"parameter": "lab_thump", "label": "Thud"},
+          {"parameter": "lab_chiff", "label": "Click"}
+        ]
+      },
+      {"title": "Noise", "diagram": "mechanical_noise",
+        "controls": [
+          {"parameter": "action_noise", "label": "Key"},
+          {"parameter": "release_noise", "label": "Lift"},
+          {"parameter": "pedal_noise", "label": "Pedal"}
+        ]
+      }
     ]
   },
   "menu": {

@@ -35,6 +35,15 @@ The piano generates each note as you play. A soft strike sounds rounder, while a
 | Uprights | **Upright 132**, **Upright 114**, **Player Upright** | The taller upright gives its bass strings more length. The 114 has a close, dry perspective. Player Upright uses the 114 structure with harder hammers and wider unison tuning. |
 | Viennese fortepiano | **Walter 440**, **Walter 430** | Both use leather hammer contact, plain bass strings and three strings per note across the modeled six-octave historical compass. Their reference pitches are A4 = 440 and 430 Hz. |
 
+## SMALL on a controller
+
+Home starts with a side view of the grand piano. Moving the lid changes the
+drawing. Use the middle two display buttons to browse Grand, Action, Strings,
+Dampers, Mics, Hall, Attack and Noise. Turn the encoder to select a setting,
+press to edit and use Back to return to the same panel. On the KeyLab, Prog
+opens the illustrated program browser. Strings includes A4 when the installed
+engine exposes reference pitch.
+
 ## Inside the model
 
 Small tuning differences within a unison produce beating as the note rings. String forces drive the bridge, and the soundboard modes and virtual microphone positions determine what reaches the stereo output. The piano generates this signal in real time.
